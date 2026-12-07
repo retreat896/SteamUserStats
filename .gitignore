@@ -14,3 +14,5 @@ backend/__pycache__
 /datasets
 package-lock.json
 cloudflare-backend/package-lock.json
+
+.vscode
