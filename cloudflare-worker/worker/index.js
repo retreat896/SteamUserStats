@@ -38,6 +38,32 @@ app.use('/api/*', cors({
 // ─── Utility ─────────────────────────────────────────────────────────────────
 const jsonErr = (msg, status = 500) => Response.json({ error: msg }, { status });
 
+async function readAnalyticsCache(db, endpoint) {
+  const row = await db.prepare(`
+    SELECT payload
+    FROM analytics_cache
+    WHERE endpoint = ?
+    LIMIT 1
+  `).bind(endpoint).first();
+
+  if (!row) {
+    const error = new Error(`Analytics cache "${endpoint}" is missing. Refresh the D1 analytics cache.`);
+    error.status = 503;
+    throw error;
+  }
+
+  try {
+    return JSON.parse(row.payload);
+  } catch (cause) {
+    throw new Error(`Analytics cache "${endpoint}" contains invalid JSON.`, { cause });
+  }
+}
+
+function analyticsError(endpoint, error) {
+  console.error(`analytics/${endpoint}:`, error);
+  return jsonErr(error.message, error.status || 500);
+}
+
 // ─── Steam helpers ────────────────────────────────────────────────────────────
 
 function openIdParams(returnTo, realm) {
@@ -321,17 +347,9 @@ app.get('/api/market/price', async (c) => {
 
 app.get('/api/analytics/genres', async (c) => {
   try {
-    const { results } = await c.env.DB.prepare(`
-      SELECT genre_primary AS genre, COUNT(*) AS count
-      FROM   game_analytics
-      WHERE  genre_primary IS NOT NULL AND genre_primary <> ''
-      GROUP  BY genre_primary
-      ORDER  BY count DESC;
-    `).all();
-    return Response.json(results);
+    return Response.json(await readAnalyticsCache(c.env.DB, 'genres'));
   } catch (e) {
-    console.error('analytics/genres:', e);
-    return jsonErr(e.message);
+    return analyticsError('genres', e);
   }
 });
 
@@ -345,11 +363,14 @@ app.post('/api/analytics/owned-genres', async (c) => {
     if (!Array.isArray(appids) || !appids.every(x => Number.isInteger(x))) {
       return jsonErr('appids must be an array of integers.', 400);
     }
+    if (appids.length > 1000) {
+      return jsonErr('appids is limited to 1000 entries per request.', 400);
+    }
     if (appids.length === 0) {
       return Response.json([]);
     }
 
-    const appidsStr = appids.map(String);
+    const appidsStr = [...new Set(appids.map(String))];
 
     const { results } = await c.env.DB.prepare(`
       SELECT genre_primary AS genre, COUNT(*) AS count
@@ -359,7 +380,7 @@ app.post('/api/analytics/owned-genres', async (c) => {
         AND genre_primary <> ''
       GROUP BY genre_primary
       ORDER BY count DESC
-      LIMIT 12;
+      LIMIT 10;
     `).bind(JSON.stringify(appidsStr)).all();
     return Response.json(results);
   } catch (e) {
@@ -370,24 +391,34 @@ app.post('/api/analytics/owned-genres', async (c) => {
 
 app.get('/api/analytics/review-distribution', async (c) => {
   try {
-    const { results } = await c.env.DB.prepare(`
-      SELECT
-        CAST(FLOOR(CAST(NULLIF(overall_review__, '') AS REAL) / 5) * 5 AS INTEGER) AS bucket,
-        COUNT(*) AS count
-      FROM   steam_games
-      WHERE  overall_review__ IS NOT NULL AND overall_review__ <> ''
-      GROUP  BY bucket
-      ORDER  BY bucket;
-    `).all();
-    return Response.json(results);
+    return Response.json(await readAnalyticsCache(c.env.DB, 'review-distribution'));
   } catch (e) {
-    console.error('analytics/review-distribution:', e);
-    return jsonErr(e.message);
+    return analyticsError('review-distribution', e);
   }
 });
 
 app.get('/api/analytics/price-distribution', async (c) => {
   try {
+    return Response.json(await readAnalyticsCache(c.env.DB, 'price-distribution'));
+  } catch (e) {
+    return analyticsError('price-distribution', e);
+  }
+});
+
+app.post('/api/analytics/user-price-distribution', async (c) => {
+  try {
+    let body;
+    try { body = await c.req.json(); } catch { return jsonErr('Invalid JSON body', 400); }
+    const appids = body?.appids;
+    if (!Array.isArray(appids) || !appids.every(x => Number.isInteger(x))) {
+      return jsonErr('appids must be an array of integers.', 400);
+    }
+    if (appids.length > 1000) {
+      return jsonErr('appids is limited to 1000 entries per request.', 400);
+    }
+    if (!appids.length) return Response.json([]);
+
+    const stringIds = [...new Set(appids.map(a => String(a)))];
     const { results } = await c.env.DB.prepare(`
       SELECT
         CASE
@@ -423,95 +454,23 @@ app.get('/api/analytics/price-distribution', async (c) => {
           ELSE '$100+'
         END AS bucket,
         COUNT(*) AS count
-      FROM  game_analytics
-      WHERE price_final IS NOT NULL AND price_final <> ''
+      FROM game_analytics
+      WHERE appid IN (SELECT value FROM json_each(?))
+        AND price_final IS NOT NULL AND price_final <> ''
       GROUP BY bucket
       ORDER BY MIN(CAST(NULLIF(price_final,'') AS REAL));
-    `).all();
-    return Response.json(results);
-  } catch (e) {
-    console.error('analytics/price-distribution:', e);
-    return jsonErr(e.message);
-  }
-});
+    `).bind(JSON.stringify(stringIds)).all();
 
-app.post('/api/analytics/user-price-distribution', async (c) => {
-  try {
-    let body;
-    try { body = await c.req.json(); } catch { return jsonErr('Invalid JSON body', 400); }
-    const appids = body?.appids || [];
-    if (!appids.length) return Response.json([]);
-
-    // Convert to strings to match the TEXT appid column in D1
-    const stringIds = appids.map(a => String(a));
-
-    // D1 doesn't support array binding — chunk into batches of 100
-    const CHUNK = 100;
-    const allResults = [];
-    for (let i = 0; i < stringIds.length; i += CHUNK) {
-      const chunk = stringIds.slice(i, i + CHUNK);
-      const placeholders = chunk.map(() => '?').join(',');
-      const { results } = await c.env.DB.prepare(`
-        SELECT
-          CASE
-            WHEN CAST(NULLIF(price_final,'') AS REAL) =   0 THEN 'Free'
-            WHEN CAST(NULLIF(price_final,'') AS REAL) <   1 THEN 'Under $1'
-            WHEN CAST(NULLIF(price_final,'') AS REAL) <   2 THEN '$1'
-            WHEN CAST(NULLIF(price_final,'') AS REAL) <   3 THEN '$2'
-            WHEN CAST(NULLIF(price_final,'') AS REAL) <   4 THEN '$3'
-            WHEN CAST(NULLIF(price_final,'') AS REAL) <   5 THEN '$4'
-            WHEN CAST(NULLIF(price_final,'') AS REAL) <   6 THEN '$5'
-            WHEN CAST(NULLIF(price_final,'') AS REAL) <   7 THEN '$6'
-            WHEN CAST(NULLIF(price_final,'') AS REAL) <   8 THEN '$7'
-            WHEN CAST(NULLIF(price_final,'') AS REAL) <   9 THEN '$8'
-            WHEN CAST(NULLIF(price_final,'') AS REAL) <  10 THEN '$9'
-            WHEN CAST(NULLIF(price_final,'') AS REAL) <  11 THEN '$10'
-            WHEN CAST(NULLIF(price_final,'') AS REAL) <  12 THEN '$11'
-            WHEN CAST(NULLIF(price_final,'') AS REAL) <  13 THEN '$12'
-            WHEN CAST(NULLIF(price_final,'') AS REAL) <  14 THEN '$13'
-            WHEN CAST(NULLIF(price_final,'') AS REAL) <  15 THEN '$14'
-            WHEN CAST(NULLIF(price_final,'') AS REAL) <  16 THEN '$15'
-            WHEN CAST(NULLIF(price_final,'') AS REAL) <  17 THEN '$16'
-            WHEN CAST(NULLIF(price_final,'') AS REAL) <  18 THEN '$17'
-            WHEN CAST(NULLIF(price_final,'') AS REAL) <  19 THEN '$18'
-            WHEN CAST(NULLIF(price_final,'') AS REAL) <  20 THEN '$19'
-            WHEN CAST(NULLIF(price_final,'') AS REAL) <  30 THEN '$20-$29'
-            WHEN CAST(NULLIF(price_final,'') AS REAL) <  40 THEN '$30-$39'
-            WHEN CAST(NULLIF(price_final,'') AS REAL) <  50 THEN '$40-$49'
-            WHEN CAST(NULLIF(price_final,'') AS REAL) <  60 THEN '$50-$59'
-            WHEN CAST(NULLIF(price_final,'') AS REAL) <  70 THEN '$60-$69'
-            WHEN CAST(NULLIF(price_final,'') AS REAL) <  80 THEN '$70-$79'
-            WHEN CAST(NULLIF(price_final,'') AS REAL) <  90 THEN '$80-$89'
-            WHEN CAST(NULLIF(price_final,'') AS REAL) < 100 THEN '$90-$99'
-            ELSE '$100+'
-          END AS bucket,
-          COUNT(*) AS count
-        FROM game_analytics
-        WHERE appid IN (${placeholders})
-          AND price_final IS NOT NULL AND price_final <> ''
-        GROUP BY bucket
-        ORDER BY MIN(CAST(NULLIF(price_final,'') AS REAL));
-      `).bind(...chunk).all();
-      allResults.push(...results);
-    }
-
-    // Merge bucket counts across chunks
-    const merged = {};
-    for (const r of allResults) {
-      merged[r.bucket] = (merged[r.bucket] || 0) + Number(r.count);
-    }
     const BUCKET_ORDER = [
       'Free','Under $1','$1','$2','$3','$4','$5','$6','$7','$8','$9',
       '$10','$11','$12','$13','$14','$15','$16','$17','$18','$19',
       '$20-$29','$30-$39','$40-$49','$50-$59','$60-$69','$70-$79','$80-$89','$90-$99','$100+'
     ];
-    const sorted = Object.entries(merged)
-      .map(([bucket, count]) => ({ bucket, count }))
-      .sort((a, b) => {
-        const ai = BUCKET_ORDER.indexOf(a.bucket);
-        const bi = BUCKET_ORDER.indexOf(b.bucket);
-        return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi);
-      });
+    const sorted = results.sort((a, b) => {
+      const ai = BUCKET_ORDER.indexOf(a.bucket);
+      const bi = BUCKET_ORDER.indexOf(b.bucket);
+      return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi);
+    });
     return Response.json(sorted);
   } catch (e) {
     console.error('analytics/user-price-distribution:', e);
@@ -524,29 +483,26 @@ app.post('/api/analytics/user-library-value', async (c) => {
   try {
     let body;
     try { body = await c.req.json(); } catch { return jsonErr('Invalid JSON body', 400); }
-    const stringIds = (body?.appids || []).map(a => String(a));
+    const appids = body?.appids;
+    if (!Array.isArray(appids) || !appids.every(x => Number.isInteger(x))) {
+      return jsonErr('appids must be an array of integers.', 400);
+    }
+    if (appids.length > 1000) {
+      return jsonErr('appids is limited to 1000 entries per request.', 400);
+    }
+    const stringIds = [...new Set(appids.map(a => String(a)))];
     if (!stringIds.length) return Response.json({ total_value: 0, matched: 0 });
 
-    const CHUNK = 100;
-    let totalValue = 0, matched = 0;
-    for (let i = 0; i < stringIds.length; i += CHUNK) {
-      const chunk = stringIds.slice(i, i + CHUNK);
-      const placeholders = chunk.map(() => '?').join(',');
-      const { results } = await c.env.DB.prepare(`
-        SELECT
-          COALESCE(SUM(CAST(NULLIF(price_final,'') AS REAL)), 0) AS total_value,
-          COUNT(*) AS matched
-        FROM game_analytics
-        WHERE appid IN (${placeholders})
-          AND price_final IS NOT NULL AND price_final <> ''
-          AND CAST(NULLIF(price_final,'') AS REAL) > 0;
-      `).bind(...chunk).all();
-      if (results[0]) {
-        totalValue += results[0].total_value || 0;
-        matched    += results[0].matched    || 0;
-      }
-    }
-    return Response.json({ total_value: totalValue, matched });
+    const { results } = await c.env.DB.prepare(`
+      SELECT
+        COALESCE(SUM(CAST(NULLIF(price_final,'') AS REAL)), 0) AS total_value,
+        COUNT(*) AS matched
+      FROM game_analytics
+      WHERE appid IN (SELECT value FROM json_each(?))
+        AND price_final IS NOT NULL AND price_final <> ''
+        AND CAST(NULLIF(price_final,'') AS REAL) > 0;
+    `).bind(JSON.stringify(stringIds)).all();
+    return Response.json(results[0] || { total_value: 0, matched: 0 });
   } catch (e) {
     console.error('analytics/user-library-value:', e);
     return jsonErr(e.message);
@@ -556,122 +512,47 @@ app.post('/api/analytics/user-library-value', async (c) => {
 
 app.get('/api/analytics/publisher-tiers', async (c) => {
   try {
-    const { results } = await c.env.DB.prepare(`
-      SELECT
-        publisher_tier AS tier,
-        COUNT(*)       AS game_count,
-        ROUND(AVG(
-          CASE
-            WHEN (CAST(NULLIF(positive_reviews,'') AS REAL)
-                + CAST(NULLIF(negative_reviews,'') AS REAL)) > 0
-            THEN CAST(NULLIF(positive_reviews,'') AS REAL)
-               / (CAST(NULLIF(positive_reviews,'') AS REAL)
-                + CAST(NULLIF(negative_reviews,'') AS REAL)) * 100
-          END
-        ), 1) AS avg_positive_pct,
-        ROUND(AVG(CAST(NULLIF(owners_midpoint,'') AS REAL))) AS avg_owners
-      FROM  game_analytics
-      WHERE publisher_tier IS NOT NULL AND publisher_tier <> ''
-      GROUP BY publisher_tier
-      ORDER BY
-        CASE publisher_tier
-          WHEN 'Indie' THEN 1
-          WHEN 'AA'    THEN 2
-          WHEN 'AAA'   THEN 3
-          ELSE 4
-        END;
-    `).all();
-    return Response.json(results);
+    return Response.json(await readAnalyticsCache(c.env.DB, 'publisher-tiers'));
   } catch (e) {
-    console.error('analytics/publisher-tiers:', e);
-    return jsonErr(e.message);
+    return analyticsError('publisher-tiers', e);
   }
 });
 
 app.get('/api/analytics/top-owned', async (c) => {
   try {
-    const limit = Math.min(parseInt(c.req.query('limit') ?? '20', 10), 50);
-    const { results } = await c.env.DB.prepare(`
-      SELECT
-        appid,
-        name,
-        CAST(NULLIF(owners_midpoint,'') AS INTEGER) AS owners_midpoint,
-        genre_primary,
-        CAST(NULLIF(positive_reviews,'') AS INTEGER) AS positive_reviews,
-        CAST(NULLIF(negative_reviews,'') AS INTEGER) AS negative_reviews
-      FROM  game_analytics
-      WHERE owners_midpoint IS NOT NULL
-        AND owners_midpoint <> '0'
-        AND owners_midpoint <> ''
-      ORDER BY CAST(NULLIF(owners_midpoint,'') AS INTEGER) DESC
-      LIMIT ?;
-    `).bind(limit).all();
-    return Response.json(results);
+    const requestedLimit = Number.parseInt(c.req.query('limit') ?? '10', 10);
+    const limit = Number.isFinite(requestedLimit) ? Math.min(Math.max(requestedLimit, 1), 10) : 10;
+    const results = await readAnalyticsCache(c.env.DB, 'top-owned');
+    return Response.json(results.slice(0, limit));
   } catch (e) {
-    console.error('analytics/top-owned:', e);
-    return jsonErr(e.message);
+    return analyticsError('top-owned', e);
   }
 });
 
 app.get('/api/analytics/releases-by-year', async (c) => {
   try {
-    const { results } = await c.env.DB.prepare(`
-      SELECT 
-        SUBSTR(release_date, 1, 4) AS year, 
-        COUNT(*) AS count 
-      FROM game_analytics 
-      WHERE release_date IS NOT NULL 
-        AND release_date <> '' 
-        AND CAST(SUBSTR(release_date, 1, 4) AS INTEGER) BETWEEN 2000 AND 2025
-      GROUP BY year 
-      ORDER BY year ASC;
-    `).all();
-    return Response.json(results);
+    return Response.json(await readAnalyticsCache(c.env.DB, 'releases-by-year'));
   } catch (e) {
-    console.error('analytics/releases-by-year:', e);
-    return jsonErr(e.message);
+    return analyticsError('releases-by-year', e);
   }
 });
 
 app.get('/api/analytics/peak-ccu', async (c) => {
   try {
-    const limit = Math.min(parseInt(c.req.query('limit') ?? '25', 10), 100);
-    const { results } = await c.env.DB.prepare(`
-      SELECT 
-        appid,
-        name, 
-        CAST(NULLIF(peak_ccu, '') AS INTEGER) AS peak_ccu,
-        genre_primary
-      FROM game_analytics 
-      WHERE peak_ccu IS NOT NULL AND peak_ccu <> '0' AND peak_ccu <> ''
-      ORDER BY CAST(NULLIF(peak_ccu, '') AS INTEGER) DESC 
-      LIMIT ?;
-    `).bind(limit).all();
-    return Response.json(results);
+    const requestedLimit = Number.parseInt(c.req.query('limit') ?? '10', 10);
+    const limit = Number.isFinite(requestedLimit) ? Math.min(Math.max(requestedLimit, 1), 10) : 10;
+    const results = await readAnalyticsCache(c.env.DB, 'peak-ccu');
+    return Response.json(results.slice(0, limit));
   } catch (e) {
-    console.error('analytics/peak-ccu:', e);
-    return jsonErr(e.message);
+    return analyticsError('peak-ccu', e);
   }
 });
 
 app.get('/api/analytics/game-features', async (c) => {
   try {
-    const { results } = await c.env.DB.prepare(`
-      SELECT 
-        SUM(CASE WHEN LOWER(is_free) = 'true' THEN 1 ELSE 0 END) AS free_games, 
-        SUM(CASE WHEN LOWER(is_early_access) = 'true' THEN 1 ELSE 0 END) AS early_access_games, 
-        SUM(CASE WHEN LOWER(controller_support) = 'true' THEN 1 ELSE 0 END) AS controller_support_games,
-        SUM(CASE WHEN CAST(NULLIF(achievement_count,'') AS INTEGER) > 0 THEN 1 ELSE 0 END) AS has_achievements,
-        SUM(CASE WHEN CAST(NULLIF(dlc_count,'') AS INTEGER) > 0 THEN 1 ELSE 0 END) AS has_dlc,
-        SUM(CASE WHEN CAST(NULLIF(languages_count,'') AS INTEGER) >= 10 THEN 1 ELSE 0 END) AS multilingual,
-        SUM(CASE WHEN CAST(NULLIF(required_age,'') AS INTEGER) > 0 THEN 1 ELSE 0 END) AS age_restricted,
-        COUNT(*) AS total_games 
-      FROM game_analytics;
-    `).all();
-    return Response.json(results[0] || {});
+    return Response.json(await readAnalyticsCache(c.env.DB, 'game-features'));
   } catch (e) {
-    console.error('analytics/game-features:', e);
-    return jsonErr(e.message);
+    return analyticsError('game-features', e);
   }
 });
 

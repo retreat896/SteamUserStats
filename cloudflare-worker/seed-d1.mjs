@@ -25,6 +25,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATASETS  = path.resolve(__dirname, '../../datasets');
 const DB_NAME   = 'steam-db';
 const TMP_DIR   = os.tmpdir();
+const CACHE_SQL = path.join(__dirname, 'analytics-cache.sql');
 
 /** Columns skipped for game_analytics (large HTML, never queried). */
 const SKIP_COLS = new Set(['pc_req_min', 'pc_req_rec']);
@@ -237,6 +238,12 @@ for (const stmt of indices) {
   } catch { /* already exists */ }
 }
 console.log(' Done');
+
+console.log('\nRefreshing local analytics cache…');
+execSync(
+  `npx wrangler d1 execute ${DB_NAME} --local --file="${CACHE_SQL}"`,
+  { cwd: __dirname, encoding: 'utf8', stdio: 'inherit' }
+);
 
 const totalSec = ((Date.now() - t0) / 1000).toFixed(1);
 console.log(`\nLocal seed complete in ${totalSec}s.`);

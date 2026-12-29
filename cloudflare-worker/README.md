@@ -1,4 +1,21 @@
-# React + Vite
+# Steam Profile Metrics Worker
+
+## D1 analytics cache
+
+Global analytics are precomputed by `analytics-cache.sql` into
+`analytics_cache`. Worker requests read one cache row per endpoint instead of
+scanning the Steam dataset tables.
+
+- Local seed and cache refresh: `npm run seed`
+- Remote seed and cache refresh: `npm run seed:remote`
+- Refresh only the local cache: `npm run refresh-cache`
+- Refresh only the remote cache: `npm run refresh-cache:remote`
+
+Run a cache refresh after replacing or changing `game_analytics` or
+`steam_games`. The worker returns `503` if a required cache entry is missing
+rather than falling back to an expensive full-table scan.
+
+## React + Vite
 
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
