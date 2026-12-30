@@ -4,7 +4,7 @@ function LegalAndCompliance() {
       <h2>Privacy Policy</h2>
       <p>This application retrieves Steam profile and game-library data only when you sign in through Steam or explicitly provide a public Steam profile.</p>
       <p><strong>The webpage does not persist your personal Steam data.</strong> Your Steam ID, profile details, game library, and playtime are kept in memory only for the current page session and are not written to cookies, local storage, or session storage.</p>
-      <p>The application may temporarily retrieve publicly available Steam profile, library, inventory, and Community Market data to display requested statistics. Steam or Valve may independently process requests according to their own privacy policies.</p>
+      <p>The application temporarily retrieves publicly available Steam profile and owned-game playtime data to display requested statistics. Steam or Valve may independently process requests according to their own privacy policies.</p>
       <p>We do not intercept, view, or store your Steam account password. Authentication is officially handled by Valve's Steam servers.</p>
 
       <h2>Disclaimers (AS-IS Warranty & Liability)</h2>

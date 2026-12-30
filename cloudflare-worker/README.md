@@ -1,15 +1,10 @@
 # Steam Profile Metrics Worker
 
-## D1 and live Steam metadata
+## Steam data
 
-The Cloudflare deployment no longer imports Kaggle analytics data. Personal
-profile and playtime data comes from the Steam Web API.
-
-- Initialize the local D1 schema: `npm run seed`
-- Initialize the remote D1 schema and remove legacy analytics tables: `npm run seed:remote`
-
-The only D1 table used by the application is `market_item_prices`, which
-caches Steam Community Market item prices.
+The Cloudflare Worker uses only the Steam Web API for profile and owned-game
+playtime data. It does not use D1, persistent caches, inventory endpoints,
+market endpoints, or browser storage.
 
 ## React + Vite
 

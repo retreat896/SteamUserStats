@@ -8,7 +8,6 @@
  *   Games:     GET  /api/games/:steamid
  *
  * Bindings required (wrangler.jsonc):
- *   env.DB            — D1 database
  *   env.STEAM_API_KEY — Worker secret  (wrangler secret put STEAM_API_KEY)
  *   env.FRONTEND_URL  — Worker var     (default: http://localhost:5173)
  */
@@ -17,10 +16,6 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 
 const app = new Hono();
-const inventoryCache = new Map();
-const inventoryRequests = new Map();
-const INVENTORY_FRESH_TTL_MS = 10 * 60 * 1000;
-const INVENTORY_STALE_TTL_MS = 60 * 60 * 1000;
 
 // ─── CORS ───────────────────────────────────────────────────────────────────
 app.use('/api/*', cors({
@@ -89,12 +84,6 @@ async function fetchProfile(steamId, apiKey) {
 //  AUTH & CONFIG
 // ═══════════════════════════════════════════════════════════════════════════
 
-app.get('/api/config', (c) => {
-  return Response.json({
-    steam_api_enabled: !!c.env.STEAM_API_KEY,
-  });
-});
-
 app.get('/api/auth/steam', (c) => {
   const origin = new URL(c.req.url).origin;
   const params = openIdParams(`${origin}/api/auth/callback`, origin);
@@ -162,201 +151,11 @@ app.get('/api/games/:steamid', async (c) => {
   if (!env.STEAM_API_KEY) return jsonErr('Steam API key not configured', 500);
 
   const { steamid } = c.req.param();
+  if (!/^\d{17}$/.test(steamid)) return jsonErr('Invalid Steam ID.', 400);
   const url = `https://api.steampowered.com/IPlayerService/GetOwnedGames/v0001/?key=${env.STEAM_API_KEY}&steamid=${steamid}&format=json&include_appinfo=1&include_played_free_games=1`;
   const res = await fetch(url);
   if (!res.ok) return jsonErr('Failed to fetch games from Steam', 500);
   return Response.json(await res.json());
-});
-
-app.get('/api/inventory/:steamid', async (c) => {
-  const { steamid } = c.req.param();
-  const appid = c.req.query('appid') || '753';
-  const contextid = c.req.query('contextid') || '6';
-  if (!/^\d{17}$/.test(steamid) || !/^\d+$/.test(appid) || !/^\d+$/.test(contextid)) {
-    return jsonErr('Invalid Steam inventory identifiers.', 400);
-  }
-
-  const cacheKey = `${steamid}:${appid}:${contextid}`;
-  const now = Date.now();
-  const memoryEntry = inventoryCache.get(cacheKey);
-  if (memoryEntry && now - memoryEntry.timestamp < INVENTORY_FRESH_TTL_MS) {
-    return Response.json(memoryEntry.data, { headers: { 'X-Inventory-Cache': 'memory' } });
-  }
-
-  const edgeCache = globalThis.caches?.default;
-  const edgeRequest = new Request(`https://inventory-cache.steamscope.local/${cacheKey}`);
-  if (edgeCache) {
-    const edgeResponse = await edgeCache.match(edgeRequest);
-    if (edgeResponse) {
-      const data = await edgeResponse.json();
-      inventoryCache.set(cacheKey, { data, timestamp: now });
-      return Response.json(data, { headers: { 'X-Inventory-Cache': 'edge' } });
-    }
-  }
-
-  let request = inventoryRequests.get(cacheKey);
-  if (!request) {
-    const url = `https://steamcommunity.com/inventory/${steamid}/${appid}/${contextid}?l=english&count=1000`;
-    request = (async () => {
-      const response = await fetch(url, {
-        headers: {
-          'User-Agent': 'SteamScope/1.0 (Steam inventory analytics)'
-        }
-      });
-      return {
-        status: response.status,
-        data: response.ok ? await response.json() : null,
-      };
-    })();
-    inventoryRequests.set(cacheKey, request);
-  }
-
-  let result;
-  try {
-    result = await request;
-  } catch (error) {
-    console.error(`inventory ${cacheKey}:`, error);
-    return memoryEntry && now - memoryEntry.timestamp < INVENTORY_STALE_TTL_MS
-      ? Response.json({ ...memoryEntry.data, stale: true }, { headers: { 'X-Inventory-Cache': 'memory-stale' } })
-      : jsonErr('Steam inventory could not be reached. Please try again shortly.', 502);
-  } finally {
-    inventoryRequests.delete(cacheKey);
-  }
-
-  if (result.status === 200) {
-    const data = result.data;
-    inventoryCache.set(cacheKey, { data, timestamp: now });
-    if (edgeCache) {
-      await edgeCache.put(edgeRequest, new Response(JSON.stringify(data), {
-        headers: {
-          'Content-Type': 'application/json',
-          'Cache-Control': 'max-age=600',
-        }
-      }));
-    }
-    return Response.json(data, { headers: { 'X-Inventory-Cache': 'origin' } });
-  }
-  if (result.status === 429) {
-    if (memoryEntry && now - memoryEntry.timestamp < INVENTORY_STALE_TTL_MS) {
-      return Response.json({ ...memoryEntry.data, stale: true }, { headers: { 'X-Inventory-Cache': 'memory-stale' } });
-    }
-    return Response.json(
-      { error: 'Steam is temporarily rate limiting inventory requests. Please wait 60 seconds and retry.' },
-      { status: 429, headers: { 'Retry-After': '60' } }
-    );
-  }
-  if (result.status === 403) return jsonErr("This profile's inventory is private or inaccessible.", 403);
-  return jsonErr('Failed to fetch inventory from Steam', result.status);
-});
-
-const priceCache = new Map();
-
-app.get('/api/market/price', async (c) => {
-  const appid = c.req.query('appid');
-  const market_hash_name = c.req.query('market_hash_name');
-  if (!appid || !market_hash_name) {
-    return jsonErr('appid and market_hash_name are required', 400);
-  }
-
-  const cacheKey = `${appid}_${market_hash_name}`;
-  const now = Date.now();
-  
-  // 1. First level: check fast in-memory cache (10 mins)
-  if (priceCache.has(cacheKey)) {
-    const cached = priceCache.get(cacheKey);
-    if (now - cached.timestamp < 10 * 60 * 1000) {
-      return Response.json(cached.data);
-    }
-  }
-
-  // 2. Second level: check D1 database cache (6 hours)
-  let cachedRow = null;
-  try {
-    cachedRow = await c.env.DB.prepare(`
-      SELECT lowest_price, median_price, updated_at
-      FROM market_item_prices
-      WHERE appid = ? AND market_hash_name = ?
-    `).bind(appid, market_hash_name).first();
-  } catch (dbErr) {
-    console.error('D1 read error:', dbErr);
-  }
-
-  if (cachedRow) {
-    const updatedAtStr = cachedRow.updated_at;
-    const updatedAtMs = Date.parse(updatedAtStr.replace(' ', 'T') + 'Z') || Date.parse(updatedAtStr);
-    const ageMs = now - updatedAtMs;
-    
-    if (ageMs < 6 * 60 * 60 * 1000) {
-      const responseData = {
-        success: true,
-        lowest_price: cachedRow.lowest_price,
-        median_price: cachedRow.median_price
-      };
-      priceCache.set(cacheKey, { data: responseData, timestamp: now });
-      return Response.json(responseData);
-    }
-  }
-
-  // 3. Cache miss/stale: fetch from Steam API
-  const url = `https://steamcommunity.com/market/priceoverview/?appid=${appid}&market_hash_name=${encodeURIComponent(market_hash_name)}&currency=1`;
-  const res = await fetch(url, {
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
-    }
-  });
-
-  if (res.status === 200) {
-    const data = await res.json();
-    if (data && data.success) {
-      const lowest = data.lowest_price || null;
-      const median = data.median_price || null;
-      
-      // Save/Update D1 cache
-      try {
-        await c.env.DB.prepare(`
-          INSERT INTO market_item_prices (appid, market_hash_name, lowest_price, median_price, updated_at)
-          VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
-          ON CONFLICT (appid, market_hash_name) DO UPDATE SET
-            lowest_price = excluded.lowest_price,
-            median_price = excluded.median_price,
-            updated_at = CURRENT_TIMESTAMP
-        `).bind(appid, market_hash_name, lowest, median).run();
-      } catch (dbErr) {
-        console.error('D1 write error:', dbErr);
-      }
-
-      priceCache.set(cacheKey, { data, timestamp: now });
-      return Response.json(data);
-    }
-    return jsonErr('Item not found on Steam Market', 404);
-  } else if (res.status === 429) {
-    // Fallback to stale cache if rate limited
-    if (cachedRow) {
-      const fallbackData = {
-        success: true,
-        lowest_price: cachedRow.lowest_price,
-        median_price: cachedRow.median_price,
-        stale: true
-      };
-      priceCache.set(cacheKey, { data: fallbackData, timestamp: now });
-      return Response.json(fallbackData);
-    }
-    return jsonErr('Steam Market API rate limit exceeded. Please try again in a minute.', 429);
-  }
-
-  // Fallback to stale cache on any other errors
-  if (cachedRow) {
-    const fallbackData = {
-      success: true,
-      lowest_price: cachedRow.lowest_price,
-      median_price: cachedRow.median_price,
-      stale: true
-    };
-    priceCache.set(cacheKey, { data: fallbackData, timestamp: now });
-    return Response.json(fallbackData);
-  }
-
-  return jsonErr('Failed to fetch price from Steam Market', res.status);
 });
 
 // ─── Export ───────────────────────────────────────────────────────────────────

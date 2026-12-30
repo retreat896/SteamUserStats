@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import axios from 'axios';
-import { useServerConfig } from '../hooks/useServerConfig';
 
 function SteamLogin() {
   const [inputVal, setInputVal] = useState('');
@@ -9,7 +8,6 @@ function SteamLogin() {
   const [loading, setLoading]   = useState(false);
   const location  = useLocation();
   const navigate  = useNavigate();
-  const { steamApiEnabled, loading: configLoading } = useServerConfig();
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -33,7 +31,7 @@ function SteamLogin() {
       const API_BASE = import.meta.env.VITE_API_BASE ?? 'http://localhost:5000';
       const res = await axios.post(`${API_BASE}/api/auth/resolve`, { input: inputVal });
       if (res.data.steamid) {
-        navigate(`/stats?steamid=${res.data.steamid}`);
+        navigate(`/stats?steamid=${res.data.steamid}`, { state: { player: res.data } });
       }
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to resolve profile. Please check the URL.');
@@ -46,12 +44,7 @@ function SteamLogin() {
     <div className="glass-panel" style={{ textAlign: 'center', margin: '10vh auto', maxWidth: '420px' }}>
       <h2>Welcome Player</h2>
 
-      {configLoading ? (
-        /* Avoid a flash of the wrong UI while we check the server */
-        <p style={{ color: '#64748b', margin: '2rem 0' }}>Loading…</p>
-      ) : steamApiEnabled ? (
-        /* ── Full login UI (Steam API key is configured) ── */
-        <>
+      <>
           <p style={{ margin: '0.75rem 0 1.75rem', color: '#94a3b8' }}>
             Connect your Steam account or provide a public Steam profile to view
             your gaming statistics.
@@ -88,27 +81,7 @@ function SteamLogin() {
             </button>
             {error && <div style={{ color: '#ef4444', fontSize: '0.875rem' }}>{error}</div>}
           </form>
-        </>
-      ) : (
-        /* ── No Steam API key — show a clear info message ── */
-        <>
-          <p style={{ margin: '0.75rem 0 1.75rem', color: '#94a3b8' }}>
-            This deployment does not have a Steam API key configured, so personal
-            library features are unavailable.
-          </p>
-          <div style={{
-            background: 'rgba(245,158,11,0.1)',
-            border: '1px solid rgba(245,158,11,0.35)',
-            borderRadius: '10px',
-            padding: '0.85rem 1rem',
-            fontSize: '0.82rem',
-            color: '#fbbf24',
-            marginBottom: '1.5rem',
-          }}>
-            ⚠️ No <code>STEAM_API_KEY</code> set on the server.
-          </div>
-        </>
-      )}
+      </>
 
       <div style={{
         marginTop: '1.75rem',

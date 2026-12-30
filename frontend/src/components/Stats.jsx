@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
-import { useServerConfig } from '../hooks/useServerConfig';
 
 // --- Personal (Steam API) charts ---
 import PlaytimeBarChart from './charts/PlaytimeBarChart';
@@ -11,7 +10,6 @@ import LibraryBreakdownChart from './charts/LibraryBreakdownChart';
 import CompareProfilesChart from './charts/CompareProfilesChart';
 
 import StatsCards from './StatsCards';
-import InventoryViewer from './InventoryViewer';
 
 // ─── Tab definitions ────────────────────────────────────────────────────────
 const PERSONAL_TABS = [
@@ -61,9 +59,9 @@ function Stats() {
   const [compareError, setCompareError] = useState('');
   const [compareInput, setCompareInput] = useState('');
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const API_BASE = import.meta.env.VITE_API_BASE ?? 'http://localhost:5000';
-  const { steamApiEnabled } = useServerConfig();
 
 
   // Extract params — only IDs live in the URL now
@@ -76,9 +74,13 @@ function Stats() {
 
     const fetchPrimaryData = async () => {
       try {
-        // Fetch profile metadata fresh from the API
-        const profileRes = await axios.post(`${API_BASE}/api/auth/resolve`, { input: primarySteamid });
-        setPlayer(profileRes.data);
+        const routedPlayer = location.state?.player;
+        if (routedPlayer?.steamid === primarySteamid) {
+          setPlayer(routedPlayer);
+        } else {
+          const profileRes = await axios.post(`${API_BASE}/api/auth/resolve`, { input: primarySteamid });
+          setPlayer(profileRes.data);
+        }
 
         const gamesRes = await axios.get(`${API_BASE}/api/games/${primarySteamid}`);
         if (gamesRes.data.response?.games) setGames(gamesRes.data.response.games);
@@ -105,8 +107,10 @@ function Stats() {
       setCompareLoading(true);
       setCompareError('');
       try {
-        const profileRes = await axios.post(`${API_BASE}/api/auth/resolve`, { input: comparedSteamid });
-        setComparedPlayer(profileRes.data);
+        if (comparedPlayer?.steamid !== comparedSteamid) {
+          const profileRes = await axios.post(`${API_BASE}/api/auth/resolve`, { input: comparedSteamid });
+          setComparedPlayer(profileRes.data);
+        }
 
         const compGamesRes = await axios.get(`${API_BASE}/api/games/${comparedSteamid}`);
         const fetchedGames = compGamesRes.data?.response?.games || [];
@@ -136,6 +140,7 @@ function Stats() {
         return;
       }
       // Just write the steamid — the effect fetches the rest
+      setComparedPlayer(resolveRes.data);
       const newParams = new URLSearchParams(searchParams);
       newParams.set('compared_steamid', steamid);
       setSearchParams(newParams);
@@ -294,7 +299,6 @@ function Stats() {
       {/* ══════════════════════════════════════════════════════════════════════
           SECTION 1 — PERSONAL LIBRARY (Steam API)
       ══════════════════════════════════════════════════════════════════════ */}
-      {steamApiEnabled ? (
       <div className="glass-panel" style={{ marginBottom: '1.5rem' }}>
         <SectionHeader
           title="Your Library"
@@ -344,31 +348,11 @@ function Stats() {
 
         </div>
       </div>
-      ) : (
-        /* ── No Steam API key: show a brief notice instead of the whole section ── */
-        <div className="glass-panel" style={{ marginBottom: '1.5rem' }}>
-          <SectionHeader title="Your Library" subtitle="Personal library analytics require a Steam API key." />
-          <div style={{
-            background: 'rgba(245,158,11,0.08)',
-            border: '1px solid rgba(245,158,11,0.3)',
-            borderRadius: '10px',
-            padding: '1.25rem 1.5rem',
-            color: '#fbbf24',
-            fontSize: '0.88rem',
-            lineHeight: 1.6,
-          }}>
-            ⚠️ <strong>Steam API key not configured.</strong> Personal library features (Top Played, Playtime
-            Share, Recent Activity, Library Breakdown, Compare Profiles) are disabled. Add a{' '}
-            <code>STEAM_API_KEY</code> to the server environment to enable them.
-          </div>
-        </div>
-      )}
 
       {/* ══════════════════════════════════════════════════════════════════════
           SECTION 1.5 — COMPARISON DASHBOARD
       ══════════════════════════════════════════════════════════════════════ */}
-      {steamApiEnabled && (
-        <div className="glass-panel" style={{ marginBottom: '1.5rem' }}>
+      <div className="glass-panel" style={{ marginBottom: '1.5rem' }}>
           <SectionHeader
             title="Comparison Dashboard"
             subtitle="Head-to-head comparison of your library vs. another player."
@@ -395,16 +379,7 @@ function Stats() {
               This profile has no public game data available to compare.
             </div>
           )}
-        </div>
-      )}
-
-      {steamApiEnabled && player && (
-        <div style={{ marginBottom: '1.5rem' }}>
-          <InventoryViewer player={player} comparedPlayer={comparedPlayer} />
-        </div>
-      )}
-
-
+      </div>
     </div>
   );
 }

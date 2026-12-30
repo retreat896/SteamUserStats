@@ -11,9 +11,7 @@ A data-driven web application that provides comprehensive analytics and visualiz
 
 This application integrates:
 - **Personal Library Analytics**: Connect your Steam account to analyze your playtime, library composition, and gaming activity
-- **Platform-Wide Insights**: Explore 70,000+ games on Steam with data-driven visualizations covering genres, pricing, reviews, release trends, and more
 - **Interactive Visualizations**: D3.js-powered charts with real-time tooltips and filtering
-- **Guest Access**: Browse platform statistics without authentication
 
 ## Tech Stack
 
@@ -33,7 +31,6 @@ This application integrates:
 
 ### Deployment
 - **Cloudflare Workers** serverless functions
-- **Cloudflare D1** SQLite database
 - **Vite** build optimization
 
 ### Data
@@ -72,8 +69,6 @@ steam-analytics/
 │
 ├── cloudflare-worker/           # Serverless Cloudflare deployment
 │   ├── index.js                 # Worker entry point
-│   ├── seed-d1.mjs              # Local D1 database seeder
-│   ├── seed-d1-remote.mjs       # Remote D1 seeder
 │   ├── build-frontend.mjs       # Frontend build script
 │   ├── wrangler.jsonc           # Cloudflare config
 │   └── package.json
@@ -348,13 +343,11 @@ wrangler deploy
 This deploys:
 - Frontend static assets to Cloudflare (React build)
 - Backend API as Cloudflare Workers functions
-- D1 SQLite database for data storage
 
 ### Environment Variables for Production
 
 Set in Cloudflare dashboard:
 - `STEAM_API_KEY`
-- `DATABASE_URL` (D1 connection string)
 - `FRONTEND_URL` (your production domain)
 
 ## Performance Optimization
@@ -362,8 +355,7 @@ Set in Cloudflare dashboard:
 - Database indices on frequently queried columns (appid, genre, reviews)
 - Frontend code splitting with Vite
 - D3.js visualizations use efficient data binding
-- SQLite query optimization for Cloudflare D1
-- Caching strategies for Steam API calls (30-minute TTL default)
+- No database or persistent cache is used for Steam profile analytics
 
 ## Privacy & Legal
 

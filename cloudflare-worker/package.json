@@ -8,9 +8,7 @@
 		"dev:watch":    "node build-frontend.mjs --watch",
 		"build":        "node build-frontend.mjs",
 		"deploy":       "node build-frontend.mjs && wrangler deploy",
-		"lint":         "eslint .",
-		"seed":         "node seed-d1.mjs",
-		"seed:remote":  "node seed-d1-remote.mjs"
+		"lint":         "eslint ."
 	},
 	"dependencies": {
 		"axios": "^1.6.8",
