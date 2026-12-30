@@ -18,7 +18,11 @@ function OwnedGenreRadarChart({ games }) {
       return;
     }
 
-    const appIds = [...new Set(games.map(g => Number(g.appid)).filter(Boolean))];
+    const appIds = [...games]
+      .sort((a, b) => (b.playtime_forever || 0) - (a.playtime_forever || 0))
+      .slice(0, 10)
+      .map(game => Number(game.appid))
+      .filter(Boolean);
     if (appIds.length === 0) {
       setData([]);
       setLoading(false);
@@ -26,8 +30,19 @@ function OwnedGenreRadarChart({ games }) {
     }
 
     setLoading(true);
-    axios.post(`${API_BASE}/api/analytics/owned-genres`, { appids: appIds })
-      .then(res => setData(res.data))
+    axios.post(`${API_BASE}/api/store/metadata`, { appids: appIds })
+      .then(res => {
+        const counts = new Map();
+        for (const item of res.data.items) {
+          for (const genre of item.genres) {
+            counts.set(genre, (counts.get(genre) || 0) + 1);
+          }
+        }
+        setData([...counts]
+          .map(([genre, count]) => ({ genre, count }))
+          .sort((a, b) => b.count - a.count)
+          .slice(0, 10));
+      })
       .catch(e => setError(e.response?.data?.error || 'Failed to load owned genres.'))
       .finally(() => setLoading(false));
   }, [games]);
@@ -172,7 +187,7 @@ function OwnedGenreRadarChart({ games }) {
   return (
     <div ref={wrapRef} style={{ width: '100%' }}>
       <p style={{ color: '#64748b', fontSize: '0.8rem', marginTop: 0, marginBottom: '0.75rem' }}>
-        A radar chart showing your top owned genres, mapped from the Steam dataset metadata.
+        Live Steam Store genres for your 10 most-played games.
       </p>
       <div ref={chartRef} style={{ overflow: 'hidden' }} />
     </div>

@@ -12,16 +12,6 @@ import OwnedGenreRadarChart from './charts/OwnedGenreRadarChart';
 import CompareProfilesChart from './charts/CompareProfilesChart';
 import UserPriceChart from './charts/UserPriceChart';
 
-// --- Database / Dataset charts ---
-import GenreBreakdownChart from './charts/GenreBreakdownChart';
-import ReviewDistributionChart from './charts/ReviewDistributionChart';
-import PriceDistributionChart from './charts/PriceDistributionChart';
-import PublisherTierChart from './charts/PublisherTierChart';
-import TopOwnedGamesChart from './charts/TopOwnedGamesChart';
-import ReleaseYearChart from './charts/ReleaseYearChart';
-import PeakCCUChart from './charts/PeakCCUChart';
-import GameFeaturesChart from './charts/GameFeaturesChart';
-
 import StatsCards from './StatsCards';
 import InventoryViewer from './InventoryViewer';
 
@@ -33,17 +23,6 @@ const PERSONAL_TABS = [
   { id: 'library',   label: 'Library Breakdown' },
   { id: 'genres',    label: 'Genres' },
   { id: 'prices',    label: 'Price Breakdown' },
-];
-
-const DB_TABS = [
-  { id: 'genres',     label: 'Genres' },
-  { id: 'reviews',    label: 'Review Scores' },
-  { id: 'price',      label: 'Price Distribution' },
-  { id: 'publisher',  label: 'Publisher Tiers' },
-  { id: 'top-owned',  label: 'Most Owned' },
-  { id: 'peak-ccu',   label: 'Peak Players' },
-  { id: 'releases',   label: 'Game Releases' },
-  { id: 'features',   label: 'Features Overview' },
 ];
 
 // ─── Sub-component: tab bar ──────────────────────────────────────────────────
@@ -80,7 +59,6 @@ function Stats() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [personalTab, setPersonalTab] = useState('overview');
-  const [dbTab, setDbTab] = useState('genres');
   const [isGuest, setIsGuest] = useState(false);
   const [comparedPlayer, setComparedPlayer] = useState(null);
   const [comparedGames, setComparedGames] = useState(null);
@@ -502,7 +480,7 @@ function Stats() {
                   Library Price Distribution
                 </h4>
                 <p style={{ color: '#64748b', fontSize: '0.8rem', margin: '0 0 1rem' }}>
-                  How each player's library is distributed across price brackets in the Steam dataset.
+                  Current Steam Store prices for each player's 10 most-played games.
                 </p>
                 <UserPriceChart
                   myGames={games}
@@ -527,90 +505,6 @@ function Stats() {
       )}
 
 
-      {/* ══════════════════════════════════════════════════════════════════════
-          SECTION 2 — STEAM PLATFORM INSIGHTS (Database / Dataset)
-      ══════════════════════════════════════════════════════════════════════ */}
-      <div className="glass-panel">
-        <SectionHeader
-          title="Steam Platform Insights"
-          subtitle="Visualizations powered by imported Kaggle dataset — all ~70k+ games on Steam."
-        />
-        <TabBar tabs={DB_TABS} active={dbTab} onSelect={setDbTab} />
-
-        <div key={dbTab} className="tab-content">
-          {dbTab === 'genres' && (
-            <>
-              <h4 style={{ margin: '0 0 0.25rem', color: '#94a3b8', fontWeight: 500, fontSize: '1rem' }}>
-                Top Genres by Game Count
-              </h4>
-              <GenreBreakdownChart />
-            </>
-          )}
-
-          {dbTab === 'reviews' && (
-            <>
-              <h4 style={{ margin: '0 0 0.25rem', color: '#94a3b8', fontWeight: 500, fontSize: '1rem' }}>
-                Review Score Distribution
-              </h4>
-              <ReviewDistributionChart />
-            </>
-          )}
-
-          {dbTab === 'price' && (
-            <>
-              <h4 style={{ margin: '0 0 0.25rem', color: '#94a3b8', fontWeight: 500, fontSize: '1rem' }}>
-                Price Distribution
-              </h4>
-              <PriceDistributionChart />
-            </>
-          )}
-
-          {dbTab === 'publisher' && (
-            <>
-              <h4 style={{ margin: '0 0 0.25rem', color: '#94a3b8', fontWeight: 500, fontSize: '1rem' }}>
-                Indie / AA / AAA Publisher Tiers
-              </h4>
-              <PublisherTierChart />
-            </>
-          )}
-
-          {dbTab === 'top-owned' && (
-            <>
-              <h4 style={{ margin: '0 0 0.25rem', color: '#94a3b8', fontWeight: 500, fontSize: '1rem' }}>
-                Most Owned Games on Steam
-              </h4>
-              <TopOwnedGamesChart userGames={games} />
-            </>
-          )}
-
-          {dbTab === 'peak-ccu' && (
-            <>
-              <h4 style={{ margin: '0 0 0.25rem', color: '#94a3b8', fontWeight: 500, fontSize: '1rem' }}>
-                All-Time Peak CCU (Concurrent Players)
-              </h4>
-              <PeakCCUChart userGames={games} />
-            </>
-          )}
-
-          {dbTab === 'releases' && (
-            <>
-              <h4 style={{ margin: '0 0 0.25rem', color: '#94a3b8', fontWeight: 500, fontSize: '1rem' }}>
-                Games Released by Year
-              </h4>
-              <ReleaseYearChart />
-            </>
-          )}
-
-          {dbTab === 'features' && (
-            <>
-              <h4 style={{ margin: '0 0 0.25rem', color: '#94a3b8', fontWeight: 500, fontSize: '1rem' }}>
-                Game Features Proportions
-              </h4>
-              <GameFeaturesChart />
-            </>
-          )}
-        </div>
-      </div>
     </div>
   );
 }

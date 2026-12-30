@@ -19,6 +19,24 @@ function sortBuckets(arr) {
   });
 }
 
+function priceBucket(price) {
+  if (price === 0) return 'Free';
+  if (price < 1) return 'Under $1';
+  if (price < 20) return `$${Math.floor(price)}`;
+  if (price < 100) return `$${Math.floor(price / 10) * 10}-$${Math.floor(price / 10) * 10 + 9}`;
+  return '$100+';
+}
+
+function metadataToBuckets(items) {
+  const counts = new Map();
+  for (const item of items) {
+    if (typeof item.price !== 'number') continue;
+    const bucket = priceBucket(item.price);
+    counts.set(bucket, (counts.get(bucket) || 0) + 1);
+  }
+  return sortBuckets([...counts].map(([bucket, count]) => ({ bucket, count })));
+}
+
 /**
  * Price chart for a user's library.
  * - Single user: rainbow line + area chart.
@@ -37,18 +55,26 @@ function UserPriceChart({ myGames, myName, theirGames, theirName }) {
   useEffect(() => {
     if (!myGames || myGames.length === 0) return;
     setLoading(true);
-    const appids = myGames.map(g => g.appid).filter(Boolean);
-    axios.post(`${API_BASE}/api/analytics/user-price-distribution`, { appids })
-      .then(res => setMyData(sortBuckets(res.data)))
+    const appids = [...myGames]
+      .sort((a, b) => (b.playtime_forever || 0) - (a.playtime_forever || 0))
+      .slice(0, 10)
+      .map(game => game.appid)
+      .filter(Boolean);
+    axios.post(`${API_BASE}/api/store/metadata`, { appids })
+      .then(res => setMyData(metadataToBuckets(res.data.items)))
       .catch(e => setError(e.response?.data?.error || 'Failed to load price data.'))
       .finally(() => setLoading(false));
   }, [myGames]);
 
   useEffect(() => {
     if (!theirGames || theirGames.length === 0) { setTheirData([]); return; }
-    const appids = theirGames.map(g => g.appid).filter(Boolean);
-    axios.post(`${API_BASE}/api/analytics/user-price-distribution`, { appids })
-      .then(res => setTheirData(sortBuckets(res.data)))
+    const appids = [...theirGames]
+      .sort((a, b) => (b.playtime_forever || 0) - (a.playtime_forever || 0))
+      .slice(0, 10)
+      .map(game => game.appid)
+      .filter(Boolean);
+    axios.post(`${API_BASE}/api/store/metadata`, { appids })
+      .then(res => setTheirData(metadataToBuckets(res.data.items)))
       .catch(() => setTheirData([]));
   }, [theirGames]);
 

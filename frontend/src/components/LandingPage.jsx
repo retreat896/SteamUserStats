@@ -26,8 +26,7 @@ function LandingPage() {
         <section className="hero">
           <h1>Discover your Steam library<br /><span>like never before.</span></h1>
           <p>
-            Dive deep into your gaming habits, track your library's value, and explore platform-wide analytics.
-            All in one premium dashboard.
+            Explore your gaming habits, compare public playtime, and check live Steam Store prices for your most-played games.
           </p>
           <div className="hero-buttons">
             <Link to="/login" className="btn-solid">View Stats</Link>
@@ -48,8 +47,8 @@ function LandingPage() {
                   <path d="M18 12a2 2 0 0 0 0 4h4v-4Z" />
                 </svg>
               </div>
-              <h3>Library Value Tracking</h3>
-              <p>Analyze exactly how much your games are worth, track pricing trends, and calculate your exact playtime value.</p>
+              <h3>Live Store Pricing</h3>
+              <p>Check current Steam Store prices for your most-played games with discounted pricing reflected when available.</p>
             </div>
             <div className="feature-card">
               <div className="feature-icon">
@@ -59,8 +58,8 @@ function LandingPage() {
                   <path d="M6 20v-4" />
                 </svg>
               </div>
-              <h3>Peak CCU Stats</h3>
-              <p>View historical player counts and identify the most active games across the entire Steam platform in real-time.</p>
+              <h3>Recent Activity</h3>
+              <p>Compare recent playtime with lifetime playtime to see which games are part of your current rotation.</p>
             </div>
             <div className="feature-card">
               <div className="feature-icon">
@@ -69,8 +68,8 @@ function LandingPage() {
                   <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
                 </svg>
               </div>
-              <h3>Financial Breakdown</h3>
-              <p>Filter your games by cost, see where you've spent the most, and break down your investments by genre or publisher.</p>
+              <h3>Price Breakdown</h3>
+              <p>Group your most-played games into live price brackets and compare that snapshot with another public profile.</p>
             </div>
             <div className="feature-card">
               <div className="feature-icon">
@@ -80,8 +79,8 @@ function LandingPage() {
                   <path d="M2 12h20" />
                 </svg>
               </div>
-              <h3>Global Analytics</h3>
-              <p>Explore data across 80,000+ Steam games, comparing your library against global trends and review distributions.</p>
+              <h3>Genre Snapshot</h3>
+              <p>Build a live genre radar from Steam Store metadata for the games you play most.</p>
             </div>
             <div className="feature-card">
               <div className="feature-icon">
@@ -93,8 +92,8 @@ function LandingPage() {
                   <polyline points="10 9 9 9 8 9" />
                 </svg>
               </div>
-              <h3>Comprehensive Data</h3>
-              <p>We aggregate massive amounts of metadata, from developer histories to tag associations and genre correlations.</p>
+              <h3>Profile Comparison</h3>
+              <p>Compare owned games, lifetime playtime, recent activity, and current price brackets between public profiles.</p>
             </div>
             <div className="feature-card">
               <div className="feature-icon">
@@ -102,8 +101,8 @@ function LandingPage() {
                   <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
                 </svg>
               </div>
-              <h3>Review Insights</h3>
-              <p>Correlate game pricing with user review scores to find hidden gems and avoid overhyped, overpriced titles.</p>
+              <h3>Steam-Native Data</h3>
+              <p>Personal stats and store details are requested from Steam instead of a historical third-party analytics dataset.</p>
             </div>
           </div>
         </section>

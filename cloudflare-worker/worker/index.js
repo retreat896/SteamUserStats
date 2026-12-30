@@ -6,15 +6,7 @@
  *              GET  /api/auth/callback
  *              POST /api/auth/resolve
  *   Games:     GET  /api/games/:steamid
- *   Analytics: GET  /api/analytics/genres
- *              POST /api/analytics/owned-genres
- *              GET  /api/analytics/review-distribution
- *              GET  /api/analytics/price-distribution
- *              GET  /api/analytics/publisher-tiers
- *              GET  /api/analytics/top-owned
- *              GET  /api/analytics/releases-by-year
- *              GET  /api/analytics/peak-ccu
- *              GET  /api/analytics/game-features
+ *   Metadata:  POST /api/store/metadata
  *
  * Bindings required (wrangler.jsonc):
  *   env.DB            — D1 database
@@ -26,6 +18,8 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 
 const app = new Hono();
+const steamMetadataCache = new Map();
+const STEAM_METADATA_TTL_MS = 6 * 60 * 60 * 1000;
 
 // ─── CORS ───────────────────────────────────────────────────────────────────
 app.use('/api/*', cors({
@@ -37,32 +31,6 @@ app.use('/api/*', cors({
 
 // ─── Utility ─────────────────────────────────────────────────────────────────
 const jsonErr = (msg, status = 500) => Response.json({ error: msg }, { status });
-
-async function readAnalyticsCache(db, endpoint) {
-  const row = await db.prepare(`
-    SELECT payload
-    FROM analytics_cache
-    WHERE endpoint = ?
-    LIMIT 1
-  `).bind(endpoint).first();
-
-  if (!row) {
-    const error = new Error(`Analytics cache "${endpoint}" is missing. Refresh the D1 analytics cache.`);
-    error.status = 503;
-    throw error;
-  }
-
-  try {
-    return JSON.parse(row.payload);
-  } catch (cause) {
-    throw new Error(`Analytics cache "${endpoint}" contains invalid JSON.`, { cause });
-  }
-}
-
-function analyticsError(endpoint, error) {
-  console.error(`analytics/${endpoint}:`, error);
-  return jsonErr(error.message, error.status || 500);
-}
 
 // ─── Steam helpers ────────────────────────────────────────────────────────────
 
@@ -199,6 +167,67 @@ app.get('/api/games/:steamid', async (c) => {
   return Response.json(await res.json());
 });
 
+app.post('/api/store/metadata', async (c) => {
+  let body;
+  try { body = await c.req.json(); }
+  catch { return jsonErr('Invalid JSON body', 400); }
+
+  const appids = body?.appids;
+  if (!Array.isArray(appids) || !appids.every(appid => Number.isInteger(appid) && appid > 0)) {
+    return jsonErr('appids must be an array of positive integers.', 400);
+  }
+  if (appids.length === 0) return Response.json({ items: [], unavailable: [] });
+  if (appids.length > 10) return jsonErr('appids is limited to 10 entries per request.', 400);
+
+  const country = /^[a-z]{2}$/i.test(body?.country || '') ? body.country.toLowerCase() : 'us';
+  const uniqueAppids = [...new Set(appids)];
+  const now = Date.now();
+  const results = await Promise.all(uniqueAppids.map(async (appid) => {
+    const cacheKey = `${country}:${appid}`;
+    const cached = steamMetadataCache.get(cacheKey);
+    if (cached && now - cached.timestamp < STEAM_METADATA_TTL_MS) {
+      return { item: cached.data };
+    }
+
+    const url = `https://store.steampowered.com/api/appdetails?appids=${appid}&cc=${country}&l=en&filters=basic,genres,price_overview`;
+    try {
+      const response = await fetch(url, { cf: { cacheTtl: 21600, cacheEverything: true } });
+      if (!response.ok) return { appid, error: `Steam Store returned ${response.status}` };
+
+      const payload = await response.json();
+      const entry = payload?.[appid];
+      if (!entry?.success || !entry.data) {
+        return { appid, error: 'Steam Store metadata is unavailable' };
+      }
+
+      const data = entry.data;
+      const item = {
+        appid,
+        name: data.name,
+        is_free: Boolean(data.is_free),
+        genres: (data.genres || []).map(genre => genre.description),
+        price: data.is_free
+          ? 0
+          : typeof data.price_overview?.final === 'number'
+            ? data.price_overview.final / 100
+            : null,
+        currency: data.price_overview?.currency || null,
+        discount_percent: data.price_overview?.discount_percent || 0,
+      };
+      steamMetadataCache.set(cacheKey, { data: item, timestamp: now });
+      return { item };
+    } catch (error) {
+      console.error(`store/metadata ${appid}:`, error);
+      return { appid, error: 'Steam Store request failed' };
+    }
+  }));
+
+  const items = results.flatMap(result => result.item ? [result.item] : []);
+  const unavailable = results.flatMap(result => result.error ? [{ appid: result.appid, error: result.error }] : []);
+  if (items.length === 0) return jsonErr('Steam Store metadata is currently unavailable', 502);
+  return Response.json({ items, unavailable });
+});
+
 app.get('/api/inventory/:steamid', async (c) => {
   const { steamid } = c.req.param();
   const appid = c.req.query('appid') || '753';
@@ -330,230 +359,6 @@ app.get('/api/market/price', async (c) => {
   }
 
   return jsonErr('Failed to fetch price from Steam Market', res.status);
-});
-
-// ═══════════════════════════════════════════════════════════════════════════
-//  ANALYTICS  — all read from D1 (SQLite)
-//
-//  D1 API:  env.DB.prepare(sql).all()               → { results: [...] }
-//           env.DB.prepare(sql).bind(...).all()      → parameterized
-//
-//  SQLite vs Postgres notes:
-//    • CAST(x AS INTEGER) not BIGINT
-//    • CAST(x AS REAL)    not NUMERIC
-//    • Parameters use ?  not $1
-//    • RANDOM() works the same
-// ═══════════════════════════════════════════════════════════════════════════
-
-app.get('/api/analytics/genres', async (c) => {
-  try {
-    return Response.json(await readAnalyticsCache(c.env.DB, 'genres'));
-  } catch (e) {
-    return analyticsError('genres', e);
-  }
-});
-
-app.post('/api/analytics/owned-genres', async (c) => {
-  try {
-    let body;
-    try { body = await c.req.json(); }
-    catch { return jsonErr('Invalid JSON body', 400); }
-
-    const appids = body?.appids;
-    if (!Array.isArray(appids) || !appids.every(x => Number.isInteger(x))) {
-      return jsonErr('appids must be an array of integers.', 400);
-    }
-    if (appids.length > 1000) {
-      return jsonErr('appids is limited to 1000 entries per request.', 400);
-    }
-    if (appids.length === 0) {
-      return Response.json([]);
-    }
-
-    const appidsStr = [...new Set(appids.map(String))];
-
-    const { results } = await c.env.DB.prepare(`
-      SELECT genre_primary AS genre, COUNT(*) AS count
-      FROM game_analytics
-      WHERE appid IN (SELECT value FROM json_each(?))
-        AND genre_primary IS NOT NULL
-        AND genre_primary <> ''
-      GROUP BY genre_primary
-      ORDER BY count DESC
-      LIMIT 10;
-    `).bind(JSON.stringify(appidsStr)).all();
-    return Response.json(results);
-  } catch (e) {
-    console.error('analytics/owned-genres:', e);
-    return jsonErr(e.message);
-  }
-});
-
-app.get('/api/analytics/review-distribution', async (c) => {
-  try {
-    return Response.json(await readAnalyticsCache(c.env.DB, 'review-distribution'));
-  } catch (e) {
-    return analyticsError('review-distribution', e);
-  }
-});
-
-app.get('/api/analytics/price-distribution', async (c) => {
-  try {
-    return Response.json(await readAnalyticsCache(c.env.DB, 'price-distribution'));
-  } catch (e) {
-    return analyticsError('price-distribution', e);
-  }
-});
-
-app.post('/api/analytics/user-price-distribution', async (c) => {
-  try {
-    let body;
-    try { body = await c.req.json(); } catch { return jsonErr('Invalid JSON body', 400); }
-    const appids = body?.appids;
-    if (!Array.isArray(appids) || !appids.every(x => Number.isInteger(x))) {
-      return jsonErr('appids must be an array of integers.', 400);
-    }
-    if (appids.length > 1000) {
-      return jsonErr('appids is limited to 1000 entries per request.', 400);
-    }
-    if (!appids.length) return Response.json([]);
-
-    const stringIds = [...new Set(appids.map(a => String(a)))];
-    const { results } = await c.env.DB.prepare(`
-      SELECT
-        CASE
-          WHEN CAST(NULLIF(price_final,'') AS REAL) =   0 THEN 'Free'
-          WHEN CAST(NULLIF(price_final,'') AS REAL) <   1 THEN 'Under $1'
-          WHEN CAST(NULLIF(price_final,'') AS REAL) <   2 THEN '$1'
-          WHEN CAST(NULLIF(price_final,'') AS REAL) <   3 THEN '$2'
-          WHEN CAST(NULLIF(price_final,'') AS REAL) <   4 THEN '$3'
-          WHEN CAST(NULLIF(price_final,'') AS REAL) <   5 THEN '$4'
-          WHEN CAST(NULLIF(price_final,'') AS REAL) <   6 THEN '$5'
-          WHEN CAST(NULLIF(price_final,'') AS REAL) <   7 THEN '$6'
-          WHEN CAST(NULLIF(price_final,'') AS REAL) <   8 THEN '$7'
-          WHEN CAST(NULLIF(price_final,'') AS REAL) <   9 THEN '$8'
-          WHEN CAST(NULLIF(price_final,'') AS REAL) <  10 THEN '$9'
-          WHEN CAST(NULLIF(price_final,'') AS REAL) <  11 THEN '$10'
-          WHEN CAST(NULLIF(price_final,'') AS REAL) <  12 THEN '$11'
-          WHEN CAST(NULLIF(price_final,'') AS REAL) <  13 THEN '$12'
-          WHEN CAST(NULLIF(price_final,'') AS REAL) <  14 THEN '$13'
-          WHEN CAST(NULLIF(price_final,'') AS REAL) <  15 THEN '$14'
-          WHEN CAST(NULLIF(price_final,'') AS REAL) <  16 THEN '$15'
-          WHEN CAST(NULLIF(price_final,'') AS REAL) <  17 THEN '$16'
-          WHEN CAST(NULLIF(price_final,'') AS REAL) <  18 THEN '$17'
-          WHEN CAST(NULLIF(price_final,'') AS REAL) <  19 THEN '$18'
-          WHEN CAST(NULLIF(price_final,'') AS REAL) <  20 THEN '$19'
-          WHEN CAST(NULLIF(price_final,'') AS REAL) <  30 THEN '$20-$29'
-          WHEN CAST(NULLIF(price_final,'') AS REAL) <  40 THEN '$30-$39'
-          WHEN CAST(NULLIF(price_final,'') AS REAL) <  50 THEN '$40-$49'
-          WHEN CAST(NULLIF(price_final,'') AS REAL) <  60 THEN '$50-$59'
-          WHEN CAST(NULLIF(price_final,'') AS REAL) <  70 THEN '$60-$69'
-          WHEN CAST(NULLIF(price_final,'') AS REAL) <  80 THEN '$70-$79'
-          WHEN CAST(NULLIF(price_final,'') AS REAL) <  90 THEN '$80-$89'
-          WHEN CAST(NULLIF(price_final,'') AS REAL) < 100 THEN '$90-$99'
-          ELSE '$100+'
-        END AS bucket,
-        COUNT(*) AS count
-      FROM game_analytics
-      WHERE appid IN (SELECT value FROM json_each(?))
-        AND price_final IS NOT NULL AND price_final <> ''
-      GROUP BY bucket
-      ORDER BY MIN(CAST(NULLIF(price_final,'') AS REAL));
-    `).bind(JSON.stringify(stringIds)).all();
-
-    const BUCKET_ORDER = [
-      'Free','Under $1','$1','$2','$3','$4','$5','$6','$7','$8','$9',
-      '$10','$11','$12','$13','$14','$15','$16','$17','$18','$19',
-      '$20-$29','$30-$39','$40-$49','$50-$59','$60-$69','$70-$79','$80-$89','$90-$99','$100+'
-    ];
-    const sorted = results.sort((a, b) => {
-      const ai = BUCKET_ORDER.indexOf(a.bucket);
-      const bi = BUCKET_ORDER.indexOf(b.bucket);
-      return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi);
-    });
-    return Response.json(sorted);
-  } catch (e) {
-    console.error('analytics/user-price-distribution:', e);
-    return jsonErr(e.message);
-  }
-});
-
-
-app.post('/api/analytics/user-library-value', async (c) => {
-  try {
-    let body;
-    try { body = await c.req.json(); } catch { return jsonErr('Invalid JSON body', 400); }
-    const appids = body?.appids;
-    if (!Array.isArray(appids) || !appids.every(x => Number.isInteger(x))) {
-      return jsonErr('appids must be an array of integers.', 400);
-    }
-    if (appids.length > 1000) {
-      return jsonErr('appids is limited to 1000 entries per request.', 400);
-    }
-    const stringIds = [...new Set(appids.map(a => String(a)))];
-    if (!stringIds.length) return Response.json({ total_value: 0, matched: 0 });
-
-    const { results } = await c.env.DB.prepare(`
-      SELECT
-        COALESCE(SUM(CAST(NULLIF(price_final,'') AS REAL)), 0) AS total_value,
-        COUNT(*) AS matched
-      FROM game_analytics
-      WHERE appid IN (SELECT value FROM json_each(?))
-        AND price_final IS NOT NULL AND price_final <> ''
-        AND CAST(NULLIF(price_final,'') AS REAL) > 0;
-    `).bind(JSON.stringify(stringIds)).all();
-    return Response.json(results[0] || { total_value: 0, matched: 0 });
-  } catch (e) {
-    console.error('analytics/user-library-value:', e);
-    return jsonErr(e.message);
-  }
-});
-
-
-app.get('/api/analytics/publisher-tiers', async (c) => {
-  try {
-    return Response.json(await readAnalyticsCache(c.env.DB, 'publisher-tiers'));
-  } catch (e) {
-    return analyticsError('publisher-tiers', e);
-  }
-});
-
-app.get('/api/analytics/top-owned', async (c) => {
-  try {
-    const requestedLimit = Number.parseInt(c.req.query('limit') ?? '10', 10);
-    const limit = Number.isFinite(requestedLimit) ? Math.min(Math.max(requestedLimit, 1), 10) : 10;
-    const results = await readAnalyticsCache(c.env.DB, 'top-owned');
-    return Response.json(results.slice(0, limit));
-  } catch (e) {
-    return analyticsError('top-owned', e);
-  }
-});
-
-app.get('/api/analytics/releases-by-year', async (c) => {
-  try {
-    return Response.json(await readAnalyticsCache(c.env.DB, 'releases-by-year'));
-  } catch (e) {
-    return analyticsError('releases-by-year', e);
-  }
-});
-
-app.get('/api/analytics/peak-ccu', async (c) => {
-  try {
-    const requestedLimit = Number.parseInt(c.req.query('limit') ?? '10', 10);
-    const limit = Number.isFinite(requestedLimit) ? Math.min(Math.max(requestedLimit, 1), 10) : 10;
-    const results = await readAnalyticsCache(c.env.DB, 'peak-ccu');
-    return Response.json(results.slice(0, limit));
-  } catch (e) {
-    return analyticsError('peak-ccu', e);
-  }
-});
-
-app.get('/api/analytics/game-features', async (c) => {
-  try {
-    return Response.json(await readAnalyticsCache(c.env.DB, 'game-features'));
-  } catch (e) {
-    return analyticsError('game-features', e);
-  }
 });
 
 // ─── Export ───────────────────────────────────────────────────────────────────

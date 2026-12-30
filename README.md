@@ -1,5 +1,10 @@
 # Steam Game Analytics Dashboard
 
+> [!WARNING]
+> The analytical portion of the webpage had to be removed because Cloudflare D1
+> was reaching its read limits. To view the original final-submission version,
+> go back to [commit e9406abd75285cf31ad3021134f8f877d14abf6b](https://github.com/retreat896/SteamUserStats/tree/e9406abd75285cf31ad3021134f8f877d14abf6b) and run it locally yourself.
+
 A data-driven web application that provides comprehensive analytics and visualizations of Steam gaming data. Explore your personal gaming footprint, compare player profiles, and discover trends across the entire Steam platform with interactive D3.js charts.
 
 ## Project Overview

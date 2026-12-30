@@ -1,19 +1,17 @@
 # Steam Profile Metrics Worker
 
-## D1 analytics cache
+## D1 and live Steam metadata
 
-Global analytics are precomputed by `analytics-cache.sql` into
-`analytics_cache`. Worker requests read one cache row per endpoint instead of
-scanning the Steam dataset tables.
+The Cloudflare deployment no longer imports Kaggle analytics data. Personal
+profile data comes from the Steam Web API, while genres and current prices come
+from the Steam Store API. Store metadata requests accept at most 10 app IDs and
+are cached for six hours.
 
-- Local seed and cache refresh: `npm run seed`
-- Remote seed and cache refresh: `npm run seed:remote`
-- Refresh only the local cache: `npm run refresh-cache`
-- Refresh only the remote cache: `npm run refresh-cache:remote`
+- Initialize the local D1 schema: `npm run seed`
+- Initialize the remote D1 schema and remove legacy analytics tables: `npm run seed:remote`
 
-Run a cache refresh after replacing or changing `game_analytics` or
-`steam_games`. The worker returns `503` if a required cache entry is missing
-rather than falling back to an expensive full-table scan.
+The only D1 table used by the application is `market_item_prices`, which
+caches Steam Community Market item prices.
 
 ## React + Vite
 

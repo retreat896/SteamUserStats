@@ -1,15 +1,9 @@
-import { useEffect, useState } from 'react';
-import axios from 'axios';
-
 /**
- * Stat summary cards: total games, total hours, recently active, average, library value,
+ * Stat summary cards: total games, total hours, recently active, average,
  * and account creation date/age derived from the player profile.
  */
 function StatsCards({ games, player }) {
   if (!games || games.length === 0) return null;
-
-  const API_BASE = import.meta.env.VITE_API_BASE ?? 'http://localhost:5000';
-  const [libraryValue, setLibraryValue] = useState(null);
 
   const totalGames  = games.length;
   const playedGames = games.filter(g => g.playtime_forever > 0);
@@ -17,14 +11,6 @@ function StatsCards({ games, player }) {
   const recentGames = games.filter(g => g.playtime_2weeks > 0).length;
   const recentHours = games.filter(g => g.playtime_2weeks > 0).reduce((acc, g) => acc + g.playtime_2weeks / 60, 0);
   const avgHours    = totalGames > 0 ? totalHours / totalGames : 0;
-
-  useEffect(() => {
-    if (!games || games.length === 0) return;
-    const appids = games.map(g => g.appid).filter(Boolean);
-    axios.post(`${API_BASE}/api/analytics/user-library-value`, { appids })
-      .then(res => setLibraryValue(res.data.total_value))
-      .catch(() => setLibraryValue(null));
-  }, [games]);
 
   // Account age derived from Steam's timecreated (Unix timestamp)
   const timecreated = player?.timecreated;
@@ -39,8 +25,6 @@ function StatsCards({ games, player }) {
     createdLabel = created.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
     ageLabel     = years > 0 ? `${years}y ${months}m` : `${months} months`;
   }
-
-  const fmtValue = v => v >= 1000 ? `$${(v / 1000).toFixed(1)}k` : `$${v.toFixed(0)}`;
 
   const cards = [
     {
@@ -71,13 +55,6 @@ function StatsCards({ games, player }) {
       icon: '',
       color: '#10b981',
     },
-    ...(libraryValue !== null ? [{
-      label: 'Library Value',
-      value: fmtValue(libraryValue),
-      sub: 'estimated from dataset prices',
-      icon: '',
-      color: '#f472b6',
-    }] : []),
     ...(createdLabel ? [{
       label: 'Account Created',
       value: ageLabel,
