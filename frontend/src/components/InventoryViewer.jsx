@@ -181,6 +181,7 @@ function InventoryViewer({ player, comparedPlayer }) {
   const [inv1, setInv1] = useState(null);
   const [loading1, setLoading1] = useState(false);
   const [error1, setError1] = useState('');
+  const [inventoryRefresh, setInventoryRefresh] = useState(0);
 
   const [inv2, setInv2] = useState(null);
   const [loading2, setLoading2] = useState(false);
@@ -237,7 +238,7 @@ function InventoryViewer({ player, comparedPlayer }) {
     };
 
     fetchPrimaryInventory();
-  }, [player?.steamid, selectedGame, API_BASE]);
+  }, [player?.steamid, selectedGame, API_BASE, inventoryRefresh]);
 
   // ─── Fetch Compared Player Inventory ───────────────────────────────────────
   useEffect(() => {
@@ -265,7 +266,7 @@ function InventoryViewer({ player, comparedPlayer }) {
     };
 
     fetchComparedInventory();
-  }, [comparedPlayer?.steamid, selectedGame, API_BASE]);
+  }, [comparedPlayer?.steamid, selectedGame, API_BASE, inventoryRefresh]);
 
   // Helper to parse inventory JSON and return grouped/normalized items
   const getProcessedItems = (invData) => {
@@ -399,44 +400,6 @@ function InventoryViewer({ player, comparedPlayer }) {
   const totalPages2 = pageSize2 === 'all' ? 1 : Math.ceil(sorted2.length / pageSize2);
 
   const isRateLimited = cooldownTime > 0 || requestTimestamps.length >= 20;
-
-  useEffect(() => {
-    if (isRateLimited) return;
-
-    const visibleItems = [
-      ...paginated1.filter(item => item.marketable === 1 && !prices[item.market_hash_name]),
-      ...paginated2.filter(item => item.marketable === 1 && !prices[item.market_hash_name])
-    ];
-
-    if (visibleItems.length === 0) return;
-
-    let active = true;
-
-    const fetchSequentially = async () => {
-      for (const item of visibleItems) {
-        if (!active) break;
-        
-        let currentLen = 0;
-        setRequestTimestamps(prev => {
-          currentLen = prev.length;
-          return prev;
-        });
-        if (currentLen >= 20) break;
-
-        if (!prices[item.market_hash_name]) {
-          await fetchPrice(item.market_hash_name, selectedGame.id);
-          await new Promise(resolve => setTimeout(resolve, 350));
-        }
-      }
-    };
-
-    fetchSequentially();
-
-    return () => {
-      active = false;
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paginated1, paginated2, isRateLimited]);
 
   // ─── COMPARISON ANALYSIS ───────────────────────────────────────────────────
   // 1. Overlap (Common items) - Matched by market_name
@@ -1059,9 +1022,9 @@ function InventoryViewer({ player, comparedPlayer }) {
                 transition: 'background 0.3s ease'
               }} />
               <span style={{ color: cooldownTime > 0 ? '#f87171' : '#94a3b8', fontWeight: 600 }}>
-                {cooldownTime > 0 
-                  ? `Cooldown Active: Throttling requests. Resuming in ${cooldownTime}s` 
-                  : `API rate-limit tracker: ${requestTimestamps.length} / 20 requests/min`}
+                {cooldownTime > 0
+                  ? `Price requests paused. Resuming in ${cooldownTime}s`
+                  : `Prices load only when requested: ${requestTimestamps.length} / 20 this minute`}
               </span>
             </div>
           </div>
@@ -1090,7 +1053,18 @@ function InventoryViewer({ player, comparedPlayer }) {
             background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.25)',
             borderRadius: '10px', padding: '1rem 1.25rem', color: '#f87171', fontSize: '0.85rem'
           }}>
-            ⚠️ {error1}
+            <div>⚠️ {error1}</div>
+            <button
+              type="button"
+              onClick={() => setInventoryRefresh(value => value + 1)}
+              style={{
+                marginTop: '0.75rem', padding: '0.45rem 0.75rem', borderRadius: '6px',
+                border: '1px solid rgba(248,113,113,0.35)', background: 'transparent',
+                color: '#fecaca', cursor: 'pointer'
+              }}
+            >
+              Retry inventory
+            </button>
           </div>
         ) : inv1 ? (
           renderInventoryGrid(
@@ -1162,7 +1136,18 @@ function InventoryViewer({ player, comparedPlayer }) {
               background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.25)',
               borderRadius: '10px', padding: '1rem 1.25rem', color: '#f87171', fontSize: '0.85rem'
             }}>
-              ⚠️ {error2}
+              <div>⚠️ {error2}</div>
+              <button
+                type="button"
+                onClick={() => setInventoryRefresh(value => value + 1)}
+                style={{
+                  marginTop: '0.75rem', padding: '0.45rem 0.75rem', borderRadius: '6px',
+                  border: '1px solid rgba(248,113,113,0.35)', background: 'transparent',
+                  color: '#fecaca', cursor: 'pointer'
+                }}
+              >
+                Retry inventory comparison
+              </button>
             </div>
           ) : inv1 && inv2 ? (
             <div className="tab-content">

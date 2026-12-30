@@ -20,6 +20,10 @@ import { cors } from 'hono/cors';
 const app = new Hono();
 const steamMetadataCache = new Map();
 const STEAM_METADATA_TTL_MS = 6 * 60 * 60 * 1000;
+const inventoryCache = new Map();
+const inventoryRequests = new Map();
+const INVENTORY_FRESH_TTL_MS = 10 * 60 * 1000;
+const INVENTORY_STALE_TTL_MS = 60 * 60 * 1000;
 
 // ─── CORS ───────────────────────────────────────────────────────────────────
 app.use('/api/*', cors({
@@ -232,23 +236,81 @@ app.get('/api/inventory/:steamid', async (c) => {
   const { steamid } = c.req.param();
   const appid = c.req.query('appid') || '753';
   const contextid = c.req.query('contextid') || '6';
-
-  const url = `https://steamcommunity.com/inventory/${steamid}/${appid}/${contextid}?l=english&count=1000`;
-  const res = await fetch(url, {
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
-    }
-  });
-
-  if (res.status === 200) {
-    const data = await res.json();
-    return Response.json(data);
-  } else if (res.status === 429) {
-    return jsonErr('Steam inventory API rate limit exceeded. Please try again later.', 429);
-  } else if (res.status === 403) {
-    return jsonErr("This profile's inventory is private or inaccessible.", 403);
+  if (!/^\d{17}$/.test(steamid) || !/^\d+$/.test(appid) || !/^\d+$/.test(contextid)) {
+    return jsonErr('Invalid Steam inventory identifiers.', 400);
   }
-  return jsonErr('Failed to fetch inventory from Steam', res.status);
+
+  const cacheKey = `${steamid}:${appid}:${contextid}`;
+  const now = Date.now();
+  const memoryEntry = inventoryCache.get(cacheKey);
+  if (memoryEntry && now - memoryEntry.timestamp < INVENTORY_FRESH_TTL_MS) {
+    return Response.json(memoryEntry.data, { headers: { 'X-Inventory-Cache': 'memory' } });
+  }
+
+  const edgeCache = globalThis.caches?.default;
+  const edgeRequest = new Request(`https://inventory-cache.steamscope.local/${cacheKey}`);
+  if (edgeCache) {
+    const edgeResponse = await edgeCache.match(edgeRequest);
+    if (edgeResponse) {
+      const data = await edgeResponse.json();
+      inventoryCache.set(cacheKey, { data, timestamp: now });
+      return Response.json(data, { headers: { 'X-Inventory-Cache': 'edge' } });
+    }
+  }
+
+  let request = inventoryRequests.get(cacheKey);
+  if (!request) {
+    const url = `https://steamcommunity.com/inventory/${steamid}/${appid}/${contextid}?l=english&count=1000`;
+    request = (async () => {
+      const response = await fetch(url, {
+        headers: {
+          'User-Agent': 'SteamScope/1.0 (Steam inventory analytics)'
+        }
+      });
+      return {
+        status: response.status,
+        data: response.ok ? await response.json() : null,
+      };
+    })();
+    inventoryRequests.set(cacheKey, request);
+  }
+
+  let result;
+  try {
+    result = await request;
+  } catch (error) {
+    console.error(`inventory ${cacheKey}:`, error);
+    return memoryEntry && now - memoryEntry.timestamp < INVENTORY_STALE_TTL_MS
+      ? Response.json({ ...memoryEntry.data, stale: true }, { headers: { 'X-Inventory-Cache': 'memory-stale' } })
+      : jsonErr('Steam inventory could not be reached. Please try again shortly.', 502);
+  } finally {
+    inventoryRequests.delete(cacheKey);
+  }
+
+  if (result.status === 200) {
+    const data = result.data;
+    inventoryCache.set(cacheKey, { data, timestamp: now });
+    if (edgeCache) {
+      await edgeCache.put(edgeRequest, new Response(JSON.stringify(data), {
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'max-age=600',
+        }
+      }));
+    }
+    return Response.json(data, { headers: { 'X-Inventory-Cache': 'origin' } });
+  }
+  if (result.status === 429) {
+    if (memoryEntry && now - memoryEntry.timestamp < INVENTORY_STALE_TTL_MS) {
+      return Response.json({ ...memoryEntry.data, stale: true }, { headers: { 'X-Inventory-Cache': 'memory-stale' } });
+    }
+    return Response.json(
+      { error: 'Steam is temporarily rate limiting inventory requests. Please wait 60 seconds and retry.' },
+      { status: 429, headers: { 'Retry-After': '60' } }
+    );
+  }
+  if (result.status === 403) return jsonErr("This profile's inventory is private or inaccessible.", 403);
+  return jsonErr('Failed to fetch inventory from Steam', result.status);
 });
 
 const priceCache = new Map();
