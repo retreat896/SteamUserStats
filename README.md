@@ -1,7 +1,7 @@
 # Steam Game Analytics Dashboard
 
 > [!WARNING]
-> The analytical portion of the webpage had to be removed because Cloudflare D1
+> The  webpage had to be removed because Cloudflare D1
 > was reaching its read limits. To view the original final-submission version,
 > go back to [commit e9406abd75285cf31ad3021134f8f877d14abf6b](https://github.com/retreat896/SteamUserStats/tree/e9406abd75285cf31ad3021134f8f877d14abf6b) and run it locally yourself.
 
@@ -108,7 +108,7 @@ steam-analytics/
 
 ### Additional Features
 - Real-time stat cards showing total games, hours played, recent activity, and averages
-- Guest mode for exploring platform data without authentication
+- Authentication or a public Steam profile is required
 - Profile URL resolution for quick access to any public Steam profile
 - Responsive design with glassmorphism UI
 - API documentation at `/docs`
@@ -257,11 +257,6 @@ socket.on('player_data', (data) => {
 
 ## Usage
 
-### Browsing as Guest
-1. Navigate to `http://localhost:5173`
-2. Click "Continue without an account"
-3. Explore platform-wide statistics and charts
-
 ### Authenticating with Steam
 1. Click "Log in with Steam"
 2. Complete Steam OpenID authentication
@@ -374,7 +369,7 @@ Set in Cloudflare dashboard:
 
 - No passwords stored; authentication via Steam OpenID
 - Public Steam profile data used only when explicitly requested
-- Personal data stored locally in browser localStorage
+- Steam profile and library data are kept in memory for the current page session and are not persisted in browser storage
 - No tracking or third-party analytics
 - Not affiliated with Valve or Steam
 

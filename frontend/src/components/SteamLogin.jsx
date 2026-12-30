@@ -42,10 +42,6 @@ function SteamLogin() {
     }
   };
 
-  const handleGuest = () => {
-    navigate('/stats?guest=true');
-  };
-
   return (
     <div className="glass-panel" style={{ textAlign: 'center', margin: '10vh auto', maxWidth: '420px' }}>
       <h2>Welcome Player</h2>
@@ -57,8 +53,8 @@ function SteamLogin() {
         /* ── Full login UI (Steam API key is configured) ── */
         <>
           <p style={{ margin: '0.75rem 0 1.75rem', color: '#94a3b8' }}>
-            Connect your Steam account to analyze your gaming footprint, or explore
-            platform-wide stats as a guest.
+            Connect your Steam account or provide a public Steam profile to view
+            your gaming statistics.
           </p>
 
           <button className="btn-primary" onClick={handleLogin}>
@@ -98,8 +94,7 @@ function SteamLogin() {
         <>
           <p style={{ margin: '0.75rem 0 1.75rem', color: '#94a3b8' }}>
             This deployment does not have a Steam API key configured, so personal
-            library features are unavailable. You can still explore platform-wide Steam
-            analytics as a guest.
+            library features are unavailable.
           </p>
           <div style={{
             background: 'rgba(245,158,11,0.1)',
@@ -115,29 +110,23 @@ function SteamLogin() {
         </>
       )}
 
-      {/* Guest access — always visible */}
-      <div style={{ marginTop: '2rem', paddingTop: '1.5rem', borderTop: '1px solid rgba(255,255,255,0.07)' }}>
-        <button
-          onClick={handleGuest}
-          style={{
-            background: 'transparent',
-            border: '1px solid rgba(255,255,255,0.15)',
-            borderRadius: '8px',
-            color: '#94a3b8',
-            padding: '0.65rem 1.4rem',
-            fontSize: '0.875rem',
-            cursor: 'pointer',
-            transition: 'all 0.2s ease',
-            width: '100%',
-          }}
-          onMouseEnter={e => { e.currentTarget.style.borderColor = 'rgba(255,255,255,0.35)'; e.currentTarget.style.color = '#f8fafc'; }}
-          onMouseLeave={e => { e.currentTarget.style.borderColor = 'rgba(255,255,255,0.15)'; e.currentTarget.style.color = '#94a3b8'; }}
-        >
-          Continue without an account →
-        </button>
-        <p style={{ fontSize: '0.75rem', color: '#475569', marginTop: '0.6rem', marginBottom: 0 }}>
-          Platform-wide Steam stats are available without signing in.
-        </p>
+      <div style={{
+        marginTop: '1.75rem',
+        padding: '0.9rem 1rem',
+        border: '1px solid rgba(96,165,250,0.3)',
+        borderRadius: '8px',
+        background: 'rgba(59,130,246,0.07)',
+        color: '#bfdbfe',
+        fontSize: '0.78rem',
+        lineHeight: 1.5,
+        textAlign: 'left',
+      }}>
+        <strong>Privacy notice:</strong> Your Steam profile and library data are used
+        only to render your current session. This webpage does not store your Steam
+        profile, Steam ID, game library, playtime, or login data in browser storage.{' '}
+        <a href="/legal" style={{ color: '#93c5fd', textDecoration: 'underline' }}>
+          Read the privacy policy
+        </a>.
       </div>
     </div>
   );

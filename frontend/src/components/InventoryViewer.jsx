@@ -52,40 +52,8 @@ const CARD_SIZES = {
 
 function InventoryViewer({ player, comparedPlayer }) {
   const [selectedGame, setSelectedGame] = useState(GAMES[0]);
-  const [prices, setPrices] = useState(() => {
-    try {
-      const cached = localStorage.getItem('steam_item_prices');
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        const now = Date.now();
-        const fresh = {};
-        let hasFresh = false;
-        Object.entries(parsed).forEach(([key, val]) => {
-          // Cache prices client-side for 30 minutes
-          if (val && now - val.cachedAt < 30 * 60 * 1000) {
-            fresh[key] = val;
-            hasFresh = true;
-          }
-        });
-        if (hasFresh) return fresh;
-      }
-    } catch (e) {
-      console.error('Failed to parse cached prices:', e);
-    }
-    return {};
-  });
-
-  const [requestTimestamps, setRequestTimestamps] = useState(() => {
-    try {
-      const cached = localStorage.getItem('steam_request_timestamps');
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        const now = Date.now();
-        return parsed.filter(t => now - t < 60 * 1000);
-      }
-    } catch {}
-    return [];
-  });
+  const [prices, setPrices] = useState({});
+  const [requestTimestamps, setRequestTimestamps] = useState([]);
   const [cooldownTime, setCooldownTime] = useState(0);
 
   // Cooldown countdown timer effect
@@ -95,10 +63,6 @@ function InventoryViewer({ player, comparedPlayer }) {
       
       setRequestTimestamps(prev => {
         const filtered = prev.filter(t => now - t < 60 * 1000);
-        try {
-          localStorage.setItem('steam_request_timestamps', JSON.stringify(filtered));
-        } catch {}
-        
         if (filtered.length >= 20) {
           const oldest = filtered[0];
           const remaining = Math.ceil((60 * 1000 - (now - oldest)) / 1000);
@@ -134,9 +98,6 @@ function InventoryViewer({ player, comparedPlayer }) {
 
     setRequestTimestamps(prev => {
       const updated = [...prev, now];
-      try {
-        localStorage.setItem('steam_request_timestamps', JSON.stringify(updated));
-      } catch {}
       return updated;
     });
 
@@ -156,11 +117,6 @@ function InventoryViewer({ player, comparedPlayer }) {
             cachedAt: Date.now()
           }
         };
-        try {
-          localStorage.setItem('steam_item_prices', JSON.stringify(updated));
-        } catch (e) {
-          console.error('Failed to save price to cache:', e);
-        }
         return updated;
       });
     } catch (err) {

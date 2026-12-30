@@ -8,9 +8,7 @@ import PlaytimeBarChart from './charts/PlaytimeBarChart';
 import PlaytimeDonutChart from './charts/PlaytimeDonutChart';
 import RecentVsTotalScatter from './charts/RecentVsTotalScatter';
 import LibraryBreakdownChart from './charts/LibraryBreakdownChart';
-import OwnedGenreRadarChart from './charts/OwnedGenreRadarChart';
 import CompareProfilesChart from './charts/CompareProfilesChart';
-import UserPriceChart from './charts/UserPriceChart';
 
 import StatsCards from './StatsCards';
 import InventoryViewer from './InventoryViewer';
@@ -21,8 +19,6 @@ const PERSONAL_TABS = [
   { id: 'donut',     label: 'Playtime Share' },
   { id: 'scatter',   label: 'Recent Activity' },
   { id: 'library',   label: 'Library Breakdown' },
-  { id: 'genres',    label: 'Genres' },
-  { id: 'prices',    label: 'Price Breakdown' },
 ];
 
 // ─── Sub-component: tab bar ──────────────────────────────────────────────────
@@ -59,7 +55,6 @@ function Stats() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [personalTab, setPersonalTab] = useState('overview');
-  const [isGuest, setIsGuest] = useState(false);
   const [comparedPlayer, setComparedPlayer] = useState(null);
   const [comparedGames, setComparedGames] = useState(null);
   const [compareLoading, setCompareLoading] = useState(false);
@@ -74,19 +69,10 @@ function Stats() {
   // Extract params — only IDs live in the URL now
   const primarySteamid  = searchParams.get('steamid');
   const comparedSteamid = searchParams.get('compared_steamid');
-  const isGuestParam    = searchParams.get('guest');
 
   // ─── Primary Player Effect ───────────────────────────────────────────────
   useEffect(() => {
-    const guest = isGuestParam === 'true';
-
-    if (!primarySteamid && !guest) { navigate('/'); return; }
-
-    if (guest && !primarySteamid) {
-      setIsGuest(true);
-      setLoading(false);
-      return;
-    }
+    if (!primarySteamid) { navigate('/login'); return; }
 
     const fetchPrimaryData = async () => {
       try {
@@ -105,7 +91,7 @@ function Stats() {
 
     fetchPrimaryData();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [primarySteamid, isGuestParam]);
+  }, [primarySteamid]);
 
   // ─── Compared Player Effect ──────────────────────────────────────────────
   useEffect(() => {
@@ -198,32 +184,7 @@ function Stats() {
   return (
     <div>
       {/* ── Profile Header ── */}
-      {isGuest ? (
-        <div className="glass-panel" style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          marginBottom: '1.5rem',
-          flexWrap: 'wrap',
-          gap: '1rem',
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            <div>
-              <h2 style={{ margin: 0, marginBottom: '0.2rem' }}>Browsing as Guest</h2>
-              <p style={{ margin: 0, color: '#64748b', fontSize: '0.82rem' }}>
-                Sign in to unlock personal library analytics.
-              </p>
-            </div>
-          </div>
-          <button
-            className="btn-primary"
-            onClick={() => navigate('/')}
-            style={{ padding: '8px 18px', fontSize: '0.9rem' }}
-          >
-            Sign In
-          </button>
-        </div>
-      ) : player && (
+      {player && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.5rem', marginBottom: '1.5rem' }}>
           
           {/* Main User Card */}
@@ -328,7 +289,7 @@ function Stats() {
       )}
 
       {/* ── Stats Cards ── */}
-      {!isGuest && games.length > 0 && <StatsCards games={games} player={player} />}
+      {games.length > 0 && <StatsCards games={games} player={player} />}
 
       {/* ══════════════════════════════════════════════════════════════════════
           SECTION 1 — PERSONAL LIBRARY (Steam API)
@@ -340,37 +301,9 @@ function Stats() {
           subtitle="Visualizations built from your personal Steam profile data."
         />
 
-        {isGuest ? (
-          /* ── Guest call-to-action ── */
-          <div style={{
-            textAlign: 'center',
-            padding: '3rem 1rem',
-            border: '1px dashed rgba(59,130,246,0.3)',
-            borderRadius: '12px',
-            background: 'rgba(59,130,246,0.04)',
-            position: 'relative',
-            overflow: 'hidden'
-          }}>
-            <div style={{ position: 'relative', zIndex: 1 }}>
-              <h3 style={{ marginBottom: '0.5rem', textShadow: '0 2px 4px rgba(0,0,0,0.5)' }}>Personal Library Analytics</h3>
-              <p style={{ color: '#94a3b8', maxWidth: '380px', margin: '0 auto 1.5rem', textShadow: '0 2px 4px rgba(0,0,0,0.5)' }}>
-                Sign in with your Steam account (or paste a profile URL) to see your top played games,
-                playtime breakdown, recent activity, and head-to-head comparisons.
-              </p>
-            <button
-              className="btn-primary"
-              onClick={() => navigate('/')}
-              style={{ padding: '0.65rem 2rem', fontSize: '0.95rem' }}
-            >
-              Sign In to Unlock
-            </button>
-            </div>
-          </div>
-        ) : (
-          <>
-            <TabBar tabs={PERSONAL_TABS} active={personalTab} onSelect={setPersonalTab} />
+        <TabBar tabs={PERSONAL_TABS} active={personalTab} onSelect={setPersonalTab} />
 
-            <div key={personalTab} className="tab-content">
+        <div key={personalTab} className="tab-content">
               {personalTab === 'overview' && (
                 <>
                   <p style={{ color: '#64748b', fontSize: '0.8rem', margin: '0 0 0.75rem' }}>
@@ -409,24 +342,7 @@ function Stats() {
                 </>
               )}
 
-              {personalTab === 'genres' && (
-                <>
-                  {games.length > 0
-                    ? <OwnedGenreRadarChart games={games} />
-                    : <p style={{ color: '#475569' }}>No game data available or profile is private.</p>}
-                </>
-              )}
-
-              {personalTab === 'prices' && (
-                <>
-                  {games.length > 0
-                    ? <UserPriceChart myGames={games} myName={player?.persona_name || 'You'} />
-                    : <p style={{ color: '#475569' }}>No game data available or profile is private.</p>}
-                </>
-              )}
-            </div>
-          </>
-        )}
+        </div>
       </div>
       ) : (
         /* ── No Steam API key: show a brief notice instead of the whole section ── */
@@ -451,7 +367,7 @@ function Stats() {
       {/* ══════════════════════════════════════════════════════════════════════
           SECTION 1.5 — COMPARISON DASHBOARD
       ══════════════════════════════════════════════════════════════════════ */}
-      {steamApiEnabled && !isGuest && (
+      {steamApiEnabled && (
         <div className="glass-panel" style={{ marginBottom: '1.5rem' }}>
           <SectionHeader
             title="Comparison Dashboard"
@@ -468,28 +384,12 @@ function Stats() {
               </p>
             </div>
           ) : comparedGames && comparedGames.length > 0 ? (
-            <>
-              <CompareProfilesChart
-                myGames={games}
-                myName={player?.persona_name || 'You'}
-                theirGames={comparedGames}
-                theirName={comparedPlayer.persona_name}
-              />
-              <div style={{ marginTop: '2rem', paddingTop: '1.5rem', borderTop: '1px solid rgba(255,255,255,0.07)' }}>
-                <h4 style={{ color: '#f8fafc', marginBottom: '0.4rem', fontSize: '1rem' }}>
-                  Library Price Distribution
-                </h4>
-                <p style={{ color: '#64748b', fontSize: '0.8rem', margin: '0 0 1rem' }}>
-                  Current Steam Store prices for each player's 10 most-played games.
-                </p>
-                <UserPriceChart
-                  myGames={games}
-                  myName={player?.persona_name || 'You'}
-                  theirGames={comparedGames}
-                  theirName={comparedPlayer.persona_name}
-                />
-              </div>
-            </>
+            <CompareProfilesChart
+              myGames={games}
+              myName={player?.persona_name || 'You'}
+              theirGames={comparedGames}
+              theirName={comparedPlayer.persona_name}
+            />
           ) : (
             <div style={{ textAlign: 'center', padding: '2rem', color: '#94a3b8', fontSize: '0.9rem' }}>
               This profile has no public game data available to compare.
@@ -498,7 +398,7 @@ function Stats() {
         </div>
       )}
 
-      {steamApiEnabled && !isGuest && player && (
+      {steamApiEnabled && player && (
         <div style={{ marginBottom: '1.5rem' }}>
           <InventoryViewer player={player} comparedPlayer={comparedPlayer} />
         </div>

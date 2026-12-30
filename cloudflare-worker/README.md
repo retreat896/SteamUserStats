@@ -3,9 +3,7 @@
 ## D1 and live Steam metadata
 
 The Cloudflare deployment no longer imports Kaggle analytics data. Personal
-profile data comes from the Steam Web API, while genres and current prices come
-from the Steam Store API. Store metadata requests accept at most 10 app IDs and
-are cached for six hours.
+profile and playtime data comes from the Steam Web API.
 
 - Initialize the local D1 schema: `npm run seed`
 - Initialize the remote D1 schema and remove legacy analytics tables: `npm run seed:remote`

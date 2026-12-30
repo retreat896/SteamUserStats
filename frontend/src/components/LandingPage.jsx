@@ -26,7 +26,7 @@ function LandingPage() {
         <section className="hero">
           <h1>Discover your Steam library<br /><span>like never before.</span></h1>
           <p>
-            Explore your gaming habits, compare public playtime, and check live Steam Store prices for your most-played games.
+            Explore your gaming habits and compare public Steam playtime.
           </p>
           <div className="hero-buttons">
             <Link to="/login" className="btn-solid">View Stats</Link>
@@ -42,17 +42,6 @@ function LandingPage() {
             <div className="feature-card">
               <div className="feature-icon">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4" />
-                  <path d="M3 5v14a2 2 0 0 0 2 2h16v-5" />
-                  <path d="M18 12a2 2 0 0 0 0 4h4v-4Z" />
-                </svg>
-              </div>
-              <h3>Live Store Pricing</h3>
-              <p>Check current Steam Store prices for your most-played games with discounted pricing reflected when available.</p>
-            </div>
-            <div className="feature-card">
-              <div className="feature-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M12 20V10" />
                   <path d="M18 20V4" />
                   <path d="M6 20v-4" />
@@ -60,27 +49,6 @@ function LandingPage() {
               </div>
               <h3>Recent Activity</h3>
               <p>Compare recent playtime with lifetime playtime to see which games are part of your current rotation.</p>
-            </div>
-            <div className="feature-card">
-              <div className="feature-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M12 2v20" />
-                  <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-                </svg>
-              </div>
-              <h3>Price Breakdown</h3>
-              <p>Group your most-played games into live price brackets and compare that snapshot with another public profile.</p>
-            </div>
-            <div className="feature-card">
-              <div className="feature-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <circle cx="12" cy="12" r="10" />
-                  <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
-                  <path d="M2 12h20" />
-                </svg>
-              </div>
-              <h3>Genre Snapshot</h3>
-              <p>Build a live genre radar from Steam Store metadata for the games you play most.</p>
             </div>
             <div className="feature-card">
               <div className="feature-icon">
@@ -93,7 +61,7 @@ function LandingPage() {
                 </svg>
               </div>
               <h3>Profile Comparison</h3>
-              <p>Compare owned games, lifetime playtime, recent activity, and current price brackets between public profiles.</p>
+              <p>Compare owned games, lifetime playtime, and recent activity between public profiles.</p>
             </div>
             <div className="feature-card">
               <div className="feature-icon">
@@ -102,14 +70,14 @@ function LandingPage() {
                 </svg>
               </div>
               <h3>Steam-Native Data</h3>
-              <p>Personal stats and store details are requested from Steam instead of a historical third-party analytics dataset.</p>
+              <p>Personal stats are requested from Steam instead of a historical third-party analytics dataset.</p>
             </div>
           </div>
         </section>
 
         <section className="bottom-cta">
           <h2>Ready to analyze your library?</h2>
-          <Link to="/login" className="btn-solid" style={{ position: 'relative', zIndex: 1 }}>Join the Platform</Link>
+          <Link to="/login" className="btn-solid" style={{ position: 'relative', zIndex: 1 }}>View My Stats</Link>
         </section>
 
         {/* Floating QR Code */}

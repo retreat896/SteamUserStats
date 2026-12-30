@@ -6,7 +6,6 @@
  *              GET  /api/auth/callback
  *              POST /api/auth/resolve
  *   Games:     GET  /api/games/:steamid
- *   Metadata:  POST /api/store/metadata
  *
  * Bindings required (wrangler.jsonc):
  *   env.DB            — D1 database
@@ -18,8 +17,6 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 
 const app = new Hono();
-const steamMetadataCache = new Map();
-const STEAM_METADATA_TTL_MS = 6 * 60 * 60 * 1000;
 const inventoryCache = new Map();
 const inventoryRequests = new Map();
 const INVENTORY_FRESH_TTL_MS = 10 * 60 * 1000;
@@ -169,67 +166,6 @@ app.get('/api/games/:steamid', async (c) => {
   const res = await fetch(url);
   if (!res.ok) return jsonErr('Failed to fetch games from Steam', 500);
   return Response.json(await res.json());
-});
-
-app.post('/api/store/metadata', async (c) => {
-  let body;
-  try { body = await c.req.json(); }
-  catch { return jsonErr('Invalid JSON body', 400); }
-
-  const appids = body?.appids;
-  if (!Array.isArray(appids) || !appids.every(appid => Number.isInteger(appid) && appid > 0)) {
-    return jsonErr('appids must be an array of positive integers.', 400);
-  }
-  if (appids.length === 0) return Response.json({ items: [], unavailable: [] });
-  if (appids.length > 10) return jsonErr('appids is limited to 10 entries per request.', 400);
-
-  const country = /^[a-z]{2}$/i.test(body?.country || '') ? body.country.toLowerCase() : 'us';
-  const uniqueAppids = [...new Set(appids)];
-  const now = Date.now();
-  const results = await Promise.all(uniqueAppids.map(async (appid) => {
-    const cacheKey = `${country}:${appid}`;
-    const cached = steamMetadataCache.get(cacheKey);
-    if (cached && now - cached.timestamp < STEAM_METADATA_TTL_MS) {
-      return { item: cached.data };
-    }
-
-    const url = `https://store.steampowered.com/api/appdetails?appids=${appid}&cc=${country}&l=en&filters=basic,genres,price_overview`;
-    try {
-      const response = await fetch(url, { cf: { cacheTtl: 21600, cacheEverything: true } });
-      if (!response.ok) return { appid, error: `Steam Store returned ${response.status}` };
-
-      const payload = await response.json();
-      const entry = payload?.[appid];
-      if (!entry?.success || !entry.data) {
-        return { appid, error: 'Steam Store metadata is unavailable' };
-      }
-
-      const data = entry.data;
-      const item = {
-        appid,
-        name: data.name,
-        is_free: Boolean(data.is_free),
-        genres: (data.genres || []).map(genre => genre.description),
-        price: data.is_free
-          ? 0
-          : typeof data.price_overview?.final === 'number'
-            ? data.price_overview.final / 100
-            : null,
-        currency: data.price_overview?.currency || null,
-        discount_percent: data.price_overview?.discount_percent || 0,
-      };
-      steamMetadataCache.set(cacheKey, { data: item, timestamp: now });
-      return { item };
-    } catch (error) {
-      console.error(`store/metadata ${appid}:`, error);
-      return { appid, error: 'Steam Store request failed' };
-    }
-  }));
-
-  const items = results.flatMap(result => result.item ? [result.item] : []);
-  const unavailable = results.flatMap(result => result.error ? [{ appid: result.appid, error: result.error }] : []);
-  if (items.length === 0) return jsonErr('Steam Store metadata is currently unavailable', 502);
-  return Response.json({ items, unavailable });
 });
 
 app.get('/api/inventory/:steamid', async (c) => {
